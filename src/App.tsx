@@ -2209,14 +2209,14 @@ function MeetingPage({
               ? t("Die KI-Verarbeitung wartet. Du kannst sie fortsetzen; die Aufnahme bleibt davon unabhängig.", "AI processing is waiting. You can resume it independently of the recording.")
               : t("Die Aufnahme ist lokal gespeichert. Du kannst die Verarbeitung fortsetzen.", "Your recording is saved locally. You can resume processing.")}
           </span>
-          <input
+          {!m.config.offline && <input
             type="number"
             min={1}
             max={100000}
             aria-label={t("Anfragelimit", "Request budget")}
             value={budget}
             onChange={(e) => setBudget(Number(e.target.value))}
-          />
+          />}
           <button
             className="secondary"
             onClick={() =>

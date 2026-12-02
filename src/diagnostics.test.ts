@@ -29,4 +29,10 @@ describe("stored and live diagnostics", () => {
       "Audio Driver ABC: E160",
     );
   });
+  it("explains local analysis failures in existing and new meetings", () => {
+    const stored = "error sending request for url (http://127.0.0.1:44072/v1/chat/completions)";
+    expect(diagnostic(stored, de)).toBe("Die Anfrage an das lokale Modell wurde unterbrochen.");
+    expect(diagnostic(stored, en)).toBe("The request to the local model was interrupted.");
+    expect(diagnostic("The local model took too long to process this section.", de)).toContain("Zeitlimit");
+  });
 });

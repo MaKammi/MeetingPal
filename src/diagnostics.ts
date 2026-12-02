@@ -103,6 +103,16 @@ const german: Record<string, string> = {
     "Das KI-Ergebnis enthält eine Aussage ohne Beleg. Starte die Auswertung erneut.",
   "AI result contains an unknown evidence reference; please retry.":
     "Das KI-Ergebnis verweist auf einen unbekannten Beleg. Starte die Auswertung erneut.",
+  "The local model took too long to process this section.":
+    "Das lokale Modell hat für diesen Abschnitt das Zeitlimit erreicht.",
+  "This section exceeds the local model's context window.":
+    "Dieser Abschnitt ist für das lokale Modell zu lang.",
+  "The local model reached its output limit before finishing its response.":
+    "Die Antwort des lokalen Modells hat die maximale Länge erreicht und ist unvollständig.",
+  "The connection to the local model was interrupted.":
+    "Die Verbindung zum lokalen Modell wurde unterbrochen.",
+  "The local model returned an unreadable response.":
+    "Die Antwort des lokalen Modells konnte nicht gelesen werden.",
   "Enable video recording for visual analysis.":
     "Aktiviere die Videoaufnahme für die Bildauswertung.",
   "Enter a meeting title (maximum 250 characters).":
@@ -289,11 +299,17 @@ const german: Record<string, string> = {
 
 export function diagnostic(message: string, t: Translate): string {
   const raw = message.replace(/^Error: /, "");
+  if (/^error sending request for url \(http:\/\/127\.0\.0\.1:\d+\/v1\/chat\/completions\)$/.test(raw))
+    return t(
+      "Die Anfrage an das lokale Modell wurde unterbrochen.",
+      "The request to the local model was interrupted.",
+    );
   const retry = raw.startsWith("Retryable: ");
   const text = retry ? raw.slice(11) : raw;
   let translated = Object.hasOwn(german, text) ? german[text] : undefined;
   if (!translated) {
     const patterns: [RegExp, string][] = [
+      [/^Local model returned HTTP (\d+)\.$/, "Das lokale Modell meldet HTTP $1."],
       [
         /^Provider returned HTTP (\d+)\. Check the key, model availability and quota\.$/,
         "Der Anbieter meldet HTTP $1. Prüfe API-Schlüssel, Modellzugriff und Kontingent.",
