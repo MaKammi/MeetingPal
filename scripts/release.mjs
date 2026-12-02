@@ -93,22 +93,35 @@ function gh(...args) {
   return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }).trim();
 }
 
+function draftAssets() {
+  const release = JSON.parse(gh('release', 'view', tag, '--repo', repo, '--json', 'tagName,isDraft,assets'));
+  if (release.tagName !== tag || !release.isDraft) throw new Error(`Expected a draft release for ${tag}`);
+  return new Map(release.assets.map(asset => [asset.name, asset]));
+}
+
 async function publish() {
-  const releases = JSON.parse(gh('api', `repos/${repo}/releases?per_page=100`));
-  const existing = releases.find(release => release.tag_name === tag);
-  if (existing && !existing.draft) throw new Error(`${tag} is already public`);
+  const releases = JSON.parse(gh('release', 'list', '--repo', repo, '--limit', '100', '--json', 'tagName,isDraft,isPrerelease'));
+  const existing = releases.find(release => release.tagName === tag);
+  if (existing && !existing.isDraft) throw new Error(`${tag} is already public`);
   // Keep older tags from replacing the feed for a newer stable version.
-  if (releases.some(r => !r.draft && !r.prerelease && /^v\d+\.\d+\.\d+$/.test(r.tag_name) && r.tag_name.localeCompare(tag, 'en', { numeric: true }) > 0)) throw new Error('A newer release is already published');
+  if (releases.some(r => !r.isDraft && !r.isPrerelease && /^v\d+\.\d+\.\d+$/.test(r.tagName) && r.tagName.localeCompare(tag, 'en', { numeric: true }) > 0)) throw new Error('A newer release is already published');
   if (!existing) gh('release', 'create', tag, '--repo', repo, '--verify-tag', '--draft', '--title', `MeetingPal ${version}`, '--notes-file', releaseNotes);
-  const names = (await readdir(assets)).sort();
-  gh('release', 'upload', tag, '--repo', repo, '--clobber', ...names.map(n => path.join(assets, n)));
-  const draft = JSON.parse(gh('api', `repos/${repo}/releases?per_page=100`)).find(r => r.tag_name === tag && r.draft);
-  if (!draft) throw new Error('Release draft missing');
-  const uploaded = JSON.parse(gh('api', `repos/${repo}/releases/${draft.id}/assets?per_page=100`));
-  if (uploaded.length !== names.length) throw new Error('Incomplete draft release');
-  for (const name of names) {
-    const asset = uploaded.find(a => a.name === name);
-    if (asset?.digest !== `sha256:${await sha256(path.join(assets, name))}`) throw new Error(`GitHub digest mismatch for ${name}`);
+  const current = draftAssets();
+  const expected = new Map();
+  const pending = [];
+  for (const name of (await readdir(assets)).sort()) {
+    const file = path.join(assets, name);
+    const digest = `sha256:${await sha256(file)}`;
+    expected.set(name, digest);
+    const asset = current.get(name);
+    if (asset?.state !== 'uploaded' || asset.digest !== digest) pending.push(file);
+  }
+  if (pending.length) gh('release', 'upload', tag, '--repo', repo, '--clobber', ...pending);
+  const uploaded = draftAssets();
+  if (uploaded.size !== expected.size) throw new Error('Incomplete draft release');
+  for (const [name, digest] of expected) {
+    const asset = uploaded.get(name);
+    if (asset?.state !== 'uploaded' || asset.digest !== digest) throw new Error(`GitHub digest mismatch for ${name}`);
   }
   console.log(gh('release', 'edit', tag, '--repo', repo, '--draft=false', '--latest'));
 }
