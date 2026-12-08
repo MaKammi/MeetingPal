@@ -15,6 +15,27 @@ use std::{
     path::Path,
 };
 
+// General-purpose built-in protocols summarize available content even when
+// no decisions or tasks were agreed. Focused/custom templates may be empty.
+fn required_content(template: &ReportTemplate) -> Option<&str> {
+    if !template.builtin {
+        return None;
+    }
+    let id = match template.id.as_str() {
+        "brief" | "minutes" => "summary",
+        "chronological" => "discussion",
+        _ => return None,
+    };
+    template.sections.iter().any(|s| s.id == id).then_some(id)
+}
+fn has_required_content(template: &ReportTemplate, result: &AnalysisResult) -> bool {
+    required_content(template).is_none_or(|id| {
+        result
+            .sections
+            .iter()
+            .any(|s| s.id == id && !s.items.is_empty())
+    })
+}
 pub(super) fn schema(template: &ReportTemplate, sources: &HashSet<String>) -> Value {
     let mut ids: Vec<_> = sources.iter().collect();
     ids.sort();
@@ -27,7 +48,7 @@ pub(super) fn schema(template: &ReportTemplate, sources: &HashSet<String>) -> Va
         }
         properties.insert(
             section.id.clone(),
-            json!({"type":"array","items":item,"maxItems":64}),
+            json!({"type":"array","items":item,"minItems":usize::from(required_content(template)==Some(section.id.as_str())),"maxItems":64}),
         );
     }
     json!({"type":"object","properties":properties,"required":template.sections.iter().map(|s|&s.id).collect::<Vec<_>>(),"additionalProperties":false})
@@ -86,6 +107,10 @@ pub(super) fn parse(
             items,
         });
     }
+    anyhow::ensure!(
+        has_required_content(template, &result),
+        "The model returned no summary for the available content. Retry or select another model."
+    );
     result.validate_sources(sources)?;
     result.generated_at = chrono::Utc::now().to_rfc3339();
     Ok(result)
@@ -263,6 +288,7 @@ where
                     .zip(&run.template.sections)
                     .all(|(a, b)| a.id == b.id && a.kind == b.kind)
                 && part.validate_sources(&sources).is_ok()
+                && has_required_content(&run.template, part)
             {
                 parts.push(part.clone());
                 continue;
@@ -566,6 +592,76 @@ mod tests {
         )
         .is_err());
         assert!(parse(&run.template, &sources, &json!({"risks":[]}), "de").is_ok());
+    }
+    #[test]
+    fn general_protocols_require_content_but_focused_templates_can_be_empty() {
+        let sources = HashSet::from(["speech".into()]);
+        for template in templates::builtins() {
+            let mut value = Value::Object(
+                template
+                    .sections
+                    .iter()
+                    .map(|s| (s.id.clone(), json!([])))
+                    .collect(),
+            );
+            if let Some(id) = required_content(&template) {
+                assert_eq!(schema(&template, &sources)["properties"][id]["minItems"], 1);
+                assert!(parse(&template, &sources, &value, "en").is_err());
+                value[id] =
+                    json!([{"text":"The speaker calls for public service.","sources":["speech"]}]);
+                let result = parse(&template, &sources, &value, "en").unwrap();
+                assert_eq!(
+                    result.sections.iter().map(|s| s.items.len()).sum::<usize>(),
+                    1
+                );
+            } else {
+                assert!(parse(&template, &sources, &value, "en").is_ok());
+            }
+        }
+        let mut custom = templates::builtins().remove(0);
+        custom.builtin = false;
+        assert!(parse(&custom, &sources, &json!({"summary":[],"next":[]}), "en").is_ok());
+    }
+    #[tokio::test]
+    async fn an_empty_cached_protocol_is_recomputed() {
+        let (mut m, run) = fixture();
+        m.transcript.truncate(3);
+        let dir = tempfile::tempdir().unwrap();
+        generate(
+            &m,
+            &run,
+            dir.path(),
+            |_, ids| std::future::ready(Ok(answer(&ids))),
+            |_, _, _| Ok(()),
+        )
+        .await
+        .unwrap();
+        for entry in std::fs::read_dir(dir.path()).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|v| v.to_str()) != Some("json") {
+                continue;
+            }
+            let mut cached = read_json::<Option<AnalysisResult>>(&path).unwrap().unwrap();
+            for section in &mut cached.sections {
+                section.items.clear();
+            }
+            atomic_json(&path, &Some(cached)).unwrap();
+        }
+        let mut calls = 0;
+        let result = generate(
+            &m,
+            &run,
+            dir.path(),
+            |_, ids| {
+                calls += 1;
+                std::future::ready(Ok(answer(&ids)))
+            },
+            |_, _, _| Ok(()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(calls, 2);
+        assert!(!result.sections[0].items.is_empty());
     }
     #[tokio::test]
     async fn cloud_synthesis_can_combine_dense_notes_from_several_extraction_windows() {

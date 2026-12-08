@@ -142,6 +142,14 @@ Ein echter Modelltest mit synthetischem Gespräch erzeugte zunächst automatisch
 
 Die Auswertung einer getrennten Kopie eines 65 Minuten und 35 Sekunden langen Meetings mit 730 Transkriptsegmenten wurde mit `gemini-4-neon` vollständig abgeschlossen. Der fertige Bericht enthielt vier Abschnitte mit insgesamt 42 Einträgen; alle Quellenkennungen waren gültig und das Transkript blieb unverändert. PDF, Markdown und JSON ließen sich exportieren. Wiederholte HTTP-503-Antworten während der Abnahme bestätigten das Fortsetzen ohne erneute Anfragen für die bereits gespeicherten Abschnitte. Der finale Test verwendete 15 gespeicherte Teilauswertungen und genau eine erfolgreiche abschließende Anfrage. Die insgesamt 37 Anfragen des Testdurchlaufs enthalten auch unterbrochene Versuche und Versuche mit den früheren Verarbeitungseinstellungen; sie sind kein Richtwert für einen neuen Durchlauf.
 
+Die Veröffentlichung 0.2.0 und ihr Windows-Updater waren erfolgreich; alle 14 Prüfsummen und sechs Updateziele wurden geprüft. Die nachgeschaltete Paketabnahme fand jedoch unter Linux und macOS einen leeren Standardbericht für das kurze öffentliche Sprachbeispiel. Beide Windows-Durchläufe und die Orca-Prüfung bestanden. Dieser echte Modellfall ist Anlass der Korrektur 0.2.1; die fehlgeschlagenen Prüfungen wurden nicht abgeschwächt.
+
+## Prüfungen für 0.2.1 (8. Dezember 2026)
+
+Lokal bestanden 53 Rust-Tests, 11 Frontend-Tests und 22 Browser-Tests. Die neuen Regressionstests prüfen, dass Kurz-, Ergebnis- und Verlaufsprotokolle Inhalte enthalten müssen, während reine Aufgaben-/Entscheidungslisten und eigene Vorlagen leer bleiben dürfen. Die lokale JSON-Grammatik erzwingt die erforderliche Zusammenfassung; dieselbe Prüfung gilt für Cloud-Antworten und gespeicherte Teilergebnisse. Leere ältere Cache-Ergebnisse werden neu erzeugt.
+
+Der opt-in Test mit echten lokalen Modellen wurde um die automatische Auswertung des öffentlichen Sprachbeispiels mit der neuen Protokollpipeline erweitert.
+
 ## Lokal nachgewiesen (18. November 2026)
 
 - Windows: Frontend-Build, Unit-Tests und Browser-Interaktion erfolgreich.

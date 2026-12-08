@@ -2,6 +2,8 @@ import type { Translate } from "./types";
 
 // Stored diagnostics retain their original text so old meetings follow the current interface language.
 const german: Record<string, string> = {
+  "The model returned no summary for the available content. Retry or select another model.":
+    "Das Modell hat den vorhandenen Inhalt nicht zusammengefasst. Versuche es erneut oder wähle ein anderes Modell.",
   "The model returned an empty report item.": "Das Modell hat einen leeren Protokolleintrag geliefert. Versuche es erneut oder wähle ein anderes Modell.",
   "Analysis request budget reached. Increase the budget and resume this analysis.":
     "Das Anfragelimit dieses Durchlaufs ist erreicht. Erhöhe das Limit und setze die Auswertung fort.",

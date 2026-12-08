@@ -103,6 +103,27 @@ async fn downloaded_models_transcribe_and_analyze_real_fixture() {
         serde_json::to_value(&analysis.summary).unwrap(),
         serde_json::to_value(&repeated.summary).unwrap()
     );
+    state
+        .store
+        .update(&meeting.id, |m| {
+            m.status = "recorded".into();
+            Ok(())
+        })
+        .unwrap();
+    let started = meetingpal_lib::analyses::start_automatic(&state.store, &meeting.id).unwrap();
+    let run_id = started.runs.last().unwrap().id.clone();
+    let job = state.store.next_job().unwrap().unwrap();
+    meetingpal_lib::analyses::process(&state, &meeting.id, &run_id, || {})
+        .await
+        .unwrap();
+    state.store.finish_job(&job.id, None, false).unwrap();
+    meeting = state.store.load(&meeting.id).unwrap();
+    let report = meeting.analysis.as_ref().unwrap();
+    assert!(report
+        .sections
+        .iter()
+        .any(|s| s.id == "summary" && !s.items.is_empty()));
+    report.validate_sources(&meeting.source_ids()).unwrap();
     let answer = state
         .ai
         .answer(&state, &meeting, "What does the speaker ask people to do?")

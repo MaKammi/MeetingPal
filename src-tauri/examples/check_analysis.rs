@@ -18,7 +18,12 @@ async fn main() -> Result<()> {
         store: Store::open(if args.get(3).is_some() {
             args.get(4)
                 .map(std::path::PathBuf::from)
-                .unwrap_or_else(|| std::path::PathBuf::from("runtime-data/report-validation-0.2.0"))
+                .unwrap_or_else(|| {
+                    std::path::PathBuf::from(format!(
+                        "runtime-data/report-validation-{}",
+                        env!("CARGO_PKG_VERSION")
+                    ))
+                })
         } else {
             root.path().join("library")
         })?,

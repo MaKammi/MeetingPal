@@ -1,13 +1,13 @@
 [
   {
     "id": "brief",
-    "version": 1,
+    "version": 2,
     "builtin": true,
     "name": "Kurzprotokoll",
     "nameEn": "Brief minutes",
     "description": "Die wichtigsten Punkte und nächsten Schritte.",
     "descriptionEn": "Key points and next steps.",
-    "instructions": "Write a compact meeting record. Prioritize the most important outcomes. Merge repetitions. Keep the complete report short enough to read in one minute.",
+    "instructions": "Write a compact record of what was said. Always summarize substantive statements and topics, even when this is not a formal meeting or no decisions or tasks were agreed. Prioritize important outcomes when present. Merge repetitions. Keep the complete report short enough to read in one minute. Leave unsupported next steps empty.",
     "style": "Clear, concise, factual.",
     "inputs": [],
     "sections": [
@@ -27,13 +27,13 @@
   },
   {
     "id": "minutes",
-    "version": 1,
+    "version": 2,
     "builtin": true,
     "name": "Ergebnisprotokoll",
     "nameEn": "Outcome minutes",
     "description": "Ergebnisse, Entscheidungen, Aufgaben und offene Fragen.",
     "descriptionEn": "Outcomes, decisions, tasks and open questions.",
-    "instructions": "Create outcome-focused meeting minutes. Group related discussion into coherent outcomes. Distinguish decisions from proposals. Keep unresolved issues explicit. Include only explicitly assigned owners and deadlines.",
+    "instructions": "Create outcome-focused minutes. Always provide a factual summary of substantive statements and topics, even when this is not a formal meeting or no decisions or tasks were agreed. Group related discussion into coherent themes and outcomes. Distinguish decisions from proposals. Keep unresolved issues explicit. Include only explicitly assigned owners and deadlines. Leave unsupported decisions, tasks and questions empty.",
     "style": "Structured and factual.",
     "inputs": [],
     "sections": [
@@ -65,13 +65,13 @@
   },
   {
     "id": "chronological",
-    "version": 1,
+    "version": 2,
     "builtin": true,
     "name": "Verlaufsprotokoll",
     "nameEn": "Discussion minutes",
     "description": "Diskussion und Ergebnisse im zeitlichen Verlauf.",
     "descriptionEn": "Discussion and outcomes in chronological order.",
-    "instructions": "Describe the progression of the discussion chronologically. Preserve differing viewpoints and how outcomes developed. Do not invent speakers or consensus. Use the timestamps of the evidence to order the report.",
+    "instructions": "Describe the substantive statements and progression of the discussion chronologically, even when this is not a formal meeting or no decisions or tasks were agreed. Preserve differing viewpoints and how outcomes developed. Do not invent speakers or consensus. Use the timestamps of the evidence to order the report. Leave unsupported outcomes and next steps empty.",
     "style": "Readable narrative with concise paragraphs.",
     "inputs": [],
     "sections": [
