@@ -59,6 +59,10 @@ fn source_label(meeting: &Meeting, id: &str) -> String {
     }
 }
 fn report(meeting: &Meeting, links: bool) -> String {
+    report_content(meeting, links, true)
+}
+fn report_content(meeting: &Meeting, markup: bool, include_sources: bool) -> String {
+    let links = markup && include_sources;
     let de = meeting.config.language == "de";
     let created = chrono::DateTime::parse_from_rfc3339(&meeting.created_at)
         .map(|date| date.format("%Y-%m-%d %H:%M %:z").to_string())
@@ -69,8 +73,26 @@ fn report(meeting: &Meeting, links: bool) -> String {
         created,
         timestamp(meeting.duration_ms, '.')
     );
+    if let Some(run) = meeting
+        .runs
+        .iter()
+        .find(|r| Some(&r.id) == meeting.selected_run_id.as_ref())
+    {
+        out.push_str(&format!(
+            "{} · v{} · {} / {} · {}\n\n",
+            if de || run.template.name_en.is_empty() {
+                &run.template.name
+            } else {
+                &run.template.name_en
+            },
+            run.template.version,
+            run.options.analysis.provider.key(),
+            run.options.analysis.model,
+            run.created_at
+        ));
+    }
     if let Some(a) = &meeting.analysis {
-        for (title, items) in [
+        let legacy = [
             (if de { "Zusammenfassung" } else { "Summary" }, &a.summary),
             (if de { "Themen" } else { "Topics" }, &a.topics),
             (
@@ -86,14 +108,63 @@ fn report(meeting: &Meeting, links: bool) -> String {
                 },
                 &a.questions,
             ),
-        ] {
+        ];
+        let sections: Vec<_> = if a.sections.is_empty() {
+            legacy
+                .iter()
+                .map(|(title, items)| (*title, *items, crate::templates::SectionKind::Bullets))
+                .collect()
+        } else {
+            a.sections
+                .iter()
+                .map(|s| (s.title.as_str(), &s.items, s.kind.clone()))
+                .collect()
+        };
+        for (title, items, kind) in sections {
             if items.is_empty() {
                 continue;
             }
             out.push_str(&format!("## {title}\n\n"));
+            let table = markup && kind == crate::templates::SectionKind::Tasks;
+            if table {
+                out.push_str(if de {
+                    "| Aufgabe | Verantwortlich | Termin | Quellen |\n| --- | --- | --- | --- |\n"
+                } else {
+                    "| Task | Owner | Due | Sources |\n| --- | --- | --- | --- |\n"
+                });
+            }
             for item in items {
+                let references = item
+                    .sources
+                    .iter()
+                    .map(|id| {
+                        let label = source_label(meeting, id);
+                        if links {
+                            format!("[{label}](#{})", anchor(id))
+                        } else {
+                            label
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if table {
+                    let cell = |text: &str| text.replace('|', "\\|").replace(['\n', '\r'], " ");
+                    out.push_str(&format!(
+                        "| {} | {} | {} | {} |\n",
+                        cell(&item.text),
+                        cell(item.owner.as_deref().unwrap_or("—")),
+                        cell(item.due_date.as_deref().unwrap_or("—")),
+                        references
+                    ));
+                    continue;
+                }
                 out.push_str(&format!(
-                    "- {}{}{} ({})\n",
+                    "{}{}{}{} ({})\n\n",
+                    if kind == crate::templates::SectionKind::Paragraphs {
+                        ""
+                    } else {
+                        "- "
+                    },
                     item.text,
                     item.owner
                         .as_ref()
@@ -103,22 +174,14 @@ fn report(meeting: &Meeting, links: bool) -> String {
                         .as_ref()
                         .map(|s| format!(" · {s}"))
                         .unwrap_or_default(),
-                    item.sources
-                        .iter()
-                        .map(|id| {
-                            let label = source_label(meeting, id);
-                            if links {
-                                format!("[{label}](#{})", anchor(id))
-                            } else {
-                                format!("{label}; {id}")
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    references
                 ));
             }
             out.push('\n');
         }
+    }
+    if !include_sources {
+        return out;
     }
     out.push_str(&format!(
         "## {}\n\n{}\n\n## {}\n\n",
@@ -173,20 +236,32 @@ fn report(meeting: &Meeting, links: bool) -> String {
     out
 }
 pub fn export(meeting: &Meeting, path: &Path, format: &str) -> Result<()> {
+    export_options(meeting, path, format, true)
+}
+pub fn export_options(
+    meeting: &Meeting,
+    path: &Path,
+    format: &str,
+    include_sources: bool,
+) -> Result<()> {
     match format {
         "json" => std::fs::write(path, serde_json::to_vec_pretty(meeting)?)?,
-        "md" => std::fs::write(path, markdown(meeting))?,
+        "md" => std::fs::write(path, report_content(meeting, true, include_sources))?,
         "srt" | "vtt" => std::fs::write(path, subtitles(meeting, format == "vtt"))?,
-        "pdf" => pdf(meeting, path)?,
+        "pdf" => pdf_content(meeting, path, include_sources)?,
         _ => anyhow::bail!("Unsupported export format"),
     }
     Ok(())
 }
+#[cfg(test)]
 fn pdf(meeting: &Meeting, path: &Path) -> Result<()> {
+    pdf_content(meeting, path, true)
+}
+fn pdf_content(meeting: &Meeting, path: &Path, include_sources: bool) -> Result<()> {
     let bytes = include_bytes!("../../resources/NotoSans-Regular.ttf");
     let face =
         ttf_parser::Face::parse(bytes, 0).map_err(|_| anyhow::anyhow!("Invalid PDF font"))?;
-    let text = report(meeting, false);
+    let text = report_content(meeting, false, include_sources);
     let mut chars = BTreeMap::<u16, char>::new();
     let mut lines = vec![];
     for raw in text.lines() {
@@ -388,6 +463,60 @@ fn pdf(meeting: &Meeting, path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn custom_report_exports_keep_structure_and_optional_source_appendix() {
+        let mut m = Meeting::new(MeetingConfig {
+            language: "de".into(),
+            ..Default::default()
+        });
+        m.transcript.push(TranscriptSegment {
+            id: "s1".into(),
+            start_ms: 60000,
+            end_ms: 65000,
+            text: "Original supporting words".into(),
+            speaker: None,
+            provisional: false,
+            edited: false,
+        });
+        m.analysis = Some(AnalysisResult {
+            sections: vec![
+                ReportSection {
+                    id: "risk".into(),
+                    title: "Risiken".into(),
+                    kind: crate::templates::SectionKind::Paragraphs,
+                    items: vec![EvidenceItem {
+                        text: "Supported risk".into(),
+                        sources: vec!["s1".into()],
+                        ..Default::default()
+                    }],
+                },
+                ReportSection {
+                    id: "tasks".into(),
+                    title: "Maßnahmen".into(),
+                    kind: crate::templates::SectionKind::Tasks,
+                    items: vec![EvidenceItem {
+                        text: "Review | security".into(),
+                        sources: vec!["s1".into()],
+                        owner: Some("Alex".into()),
+                        due_date: None,
+                    }],
+                },
+            ],
+            ..Default::default()
+        });
+        let brief = report_content(&m, true, false);
+        assert!(brief.contains("## Risiken"));
+        assert!(brief.contains("| Review \\| security | Alex | — | 00:01:00.000 |"));
+        assert!(!brief.contains("Original supporting words"));
+        assert!(!brief.contains("(#source-"));
+        let full = report_content(&m, true, true);
+        assert!(full.contains("Original supporting words"));
+        assert!(full.contains(&format!("id=\"{}\"", anchor("s1"))));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.pdf");
+        export_options(&m, &path, "pdf", false).unwrap();
+        assert_eq!(Document::load(path).unwrap().get_pages().len(), 1);
+    }
     #[test]
     fn subtitle_timestamps_cover_long_meetings() {
         assert_eq!(timestamp(3_661_042, ','), "01:01:01,042");

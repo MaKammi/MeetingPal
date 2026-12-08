@@ -2,12 +2,14 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { Bootstrap } from "./types";
 import { defaultConfig } from "./types";
 import catalog from "../resources/models.json";
+import templates from "../resources/report-templates.json";
 export const desktop = isTauri();
 export async function api<T>(
   command: string,
   args?: Record<string, unknown>,
 ): Promise<T> {
   if (desktop) return invoke<T>(command, args);
+  if (command === "list_templates") return templates as T;
   if (command === "bootstrap")
     return {
       settings: {

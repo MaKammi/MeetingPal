@@ -1,4 +1,4 @@
-use crate::{domain::*, exports, jobs, media, providers::AnalysisProvider, AppState};
+use crate::{analyses, domain::*, exports, jobs, media, AppState};
 use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 use std::time::Instant;
@@ -44,17 +44,25 @@ pub async fn offline(state: &AppState, with_models: bool, startup_ms: u128) -> R
         );
         let analysis_start = Instant::now();
         eprintln!("Installed check: local summary");
-        let analysis = state.ai.analyze(state, &current, false).await?;
+        let started = analyses::start_automatic(&state.store, &meeting.id)?;
+        let run_id = started.runs.last().unwrap().id.clone();
+        let job = state
+            .store
+            .next_job()?
+            .ok_or_else(|| anyhow::anyhow!("Missing analysis job"))?;
+        analyses::process(state, &meeting.id, &run_id, || {}).await?;
+        state.store.finish_job(&job.id, None, false)?;
+        let completed = state.store.load(&meeting.id)?;
+        let analysis = completed
+            .analysis
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Missing analysis result"))?;
         analysis_ms = Some(analysis_start.elapsed().as_millis());
         ensure!(
-            !analysis.summary.is_empty(),
+            analysis.sections.iter().any(|s| !s.items.is_empty()),
             "Offline model produced no summary"
         );
         analysis.validate_sources(&current.source_ids())?;
-        state.store.update(&meeting.id, |m| {
-            m.analysis = Some(analysis);
-            Ok(())
-        })?;
         inference_ms = Some(start.elapsed().as_millis());
     }
     let current = state.store.load(&meeting.id)?;
@@ -76,6 +84,7 @@ pub async fn offline(state: &AppState, with_models: bool, startup_ms: u128) -> R
         "inferenceMs": inference_ms,
         "transcriptionMs": transcription_ms,
         "analysisMs": analysis_ms,
+        "analysisRuns": current.runs.len(),
         "exportMs": export.elapsed().as_millis(),
         "cloudRequests": current.cloud_requests,
     }))

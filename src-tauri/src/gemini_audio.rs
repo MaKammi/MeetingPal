@@ -62,7 +62,7 @@ pub async fn transcribe(
     let raw: Value = checked(response)?.json().await?;
     if let Some(tokens) = raw["usageMetadata"]["totalTokenCount"].as_u64() {
         state.store.update(&meeting.id, |saved| {
-            saved.tokens += tokens;
+            crate::analyses::add_tokens(saved, tokens);
             Ok(())
         })?;
     }

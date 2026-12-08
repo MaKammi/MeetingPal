@@ -2,8 +2,67 @@ import type { Translate } from "./types";
 
 // Stored diagnostics retain their original text so old meetings follow the current interface language.
 const german: Record<string, string> = {
-  "Missing model-list cursor": "Der Anbieter hat keine Fortsetzung für die Modellliste geliefert.",
-  "Provider repeated a model-list cursor": "Der Anbieter hat dieselbe Seite der Modellliste erneut geliefert.",
+  "The model returned an empty report item.": "Das Modell hat einen leeren Protokolleintrag geliefert. Versuche es erneut oder wähle ein anderes Modell.",
+  "Analysis request budget reached. Increase the budget and resume this analysis.":
+    "Das Anfragelimit dieses Durchlaufs ist erreicht. Erhöhe das Limit und setze die Auswertung fort.",
+  "The model reached its output limit before finishing its response.":
+    "Das Modell hat sein Ausgabelimit erreicht. Bereits fertige Abschnitte bleiben gespeichert.",
+  "Processing is still running. Wait for it to finish before starting another analysis.":
+    "Die Verarbeitung läuft noch. Warte auf ihren Abschluss, bevor du eine weitere Auswertung startest.",
+  "Stop recording or wait for processing before starting another analysis.":
+    "Beende die Aufnahme oder warte auf die laufende Verarbeitung, bevor du eine weitere Auswertung startest.",
+  "Wait for analysis to finish before editing the transcript.":
+    "Warte auf den Abschluss der Auswertung, bevor du das Transkript bearbeitest.",
+  "Wait for analysis to finish before asking a question.":
+    "Warte auf den Abschluss der Auswertung, bevor du eine Frage stellst.",
+  "A newer analysis exists. Start a new analysis with the desired settings.":
+    "Es gibt bereits einen neueren Durchlauf. Starte eine neue Auswertung mit den gewünschten Einstellungen.",
+  "Only an interrupted analysis can be resumed.":
+    "Nur eine unterbrochene Auswertung kann fortgesetzt werden.",
+  "Analysis cancelled.": "Die Auswertung wurde abgebrochen.",
+  "Analysis is not running.": "Diese Auswertung läuft nicht.",
+  "Analysis not found.": "Die Auswertung wurde nicht gefunden.",
+  "This analysis has no completed result.":
+    "Für diesen Durchlauf liegt noch kein fertiges Ergebnis vor.",
+  "The original audio is no longer available for transcription.":
+    "Die ursprüngliche Tonaufnahme ist nicht mehr für eine erneute Transkription verfügbar.",
+  "The original video is no longer available.":
+    "Die ursprüngliche Videoaufnahme ist nicht mehr verfügbar.",
+  "No transcript or visual evidence is available yet. Enable transcription first.":
+    "Es gibt noch kein Transkript oder Bildbeschreibungen. Aktiviere zuerst die Transkription.",
+  "Enter a template name (maximum 200 characters).":
+    "Gib einen Vorlagennamen mit höchstens 200 Zeichen ein.",
+  "Template text is too long.": "Der Vorlagentext ist zu lang.",
+  "Template instructions must contain between 1 and 6000 bytes.":
+    "Gib Arbeitsanweisungen ein und begrenze sie auf höchstens 6000 UTF-8-Bytes.",
+  "A template needs between one and eight sections.":
+    "Eine Vorlage benötigt einen bis acht Abschnitte.",
+  "Template sections need unique IDs and non-empty titles.":
+    "Abschnitte benötigen eindeutige Kennungen und ausgefüllte Überschriften.",
+  "A template supports up to eight inputs.":
+    "Eine Vorlage unterstützt bis zu acht zusätzliche Eingaben.",
+  "Invalid template input.": "Prüfe die zusätzlichen Eingaben der Vorlage.",
+  "Template file is too large (maximum 32 KB).":
+    "Die Vorlagendatei ist zu groß. Erlaubt sind höchstens 32 KB.",
+  "Template file is too large.": "Die Vorlagendatei ist zu groß.",
+  "Expected a Markdown template with JSON metadata between --- lines.":
+    "Erwartet wird eine Markdown-Vorlage mit JSON-Metadaten zwischen zwei --- Zeilen. Exportiere eine Vorlage aus MeetingPal als Ausgangspunkt.",
+  "Duplicate a built-in template before editing it.":
+    "Dupliziere eine mitgelieferte Vorlage, bevor du sie bearbeitest.",
+  "This template changed. Reload it before saving.":
+    "Die Vorlage wurde zwischenzeitlich geändert. Lade sie vor dem Speichern erneut.",
+  "Built-in templates cannot be deleted.":
+    "Mitgelieferte Vorlagen können nicht gelöscht werden.",
+  "The model returned no report object.":
+    "Das Modell hat kein gültiges Protokoll geliefert.",
+  "The model changed the template's sections. Retry or select another model.":
+    "Das Modell hat die vorgegebenen Abschnitte verändert. Versuche es erneut oder wähle ein anderes Modell.",
+  "The report could not be condensed within the model's context. Select a briefer template or another model.":
+    "Das Protokoll konnte mit diesem Modell nicht ausreichend verdichtet werden. Wähle eine kürzere Vorlage oder ein anderes Modell.",
+  "Missing model-list cursor":
+    "Der Anbieter hat keine Fortsetzung für die Modellliste geliefert.",
+  "Provider repeated a model-list cursor":
+    "Der Anbieter hat dieselbe Seite der Modellliste erneut geliefert.",
   "Choose a cloud provider": "Wähle einen Cloud-Anbieter.",
   "Allow screen recording for MeetingPal in System Settings, then refresh the sources.":
     "Erlaube MeetingPal die Bildschirmaufnahme in den Systemeinstellungen und aktualisiere danach die Quellen.",
@@ -146,13 +205,17 @@ const german: Record<string, string> = {
     "Wähle lokales Whisper, OpenAI oder Google Gemini für die Transkription.",
   "Final transcription requires local Whisper, OpenAI or Gemini.":
     "Wähle lokales Whisper, OpenAI oder Google Gemini für das endgültige Transkript.",
-  "Gemini did not return a complete transcript": "Gemini hat kein vollständiges Transkript geliefert.",
+  "Gemini did not return a complete transcript":
+    "Gemini hat kein vollständiges Transkript geliefert.",
   "Gemini reached its output limit before finishing its response.":
     "Gemini hat die maximale Antwortlänge erreicht. Gespeicherte Teilergebnisse bleiben erhalten. Du kannst die Verarbeitung fortsetzen.",
   "Missing Gemini response content": "Der Inhalt der Gemini-Antwort fehlt.",
-  "Missing Gemini audio response": "Die Transkriptionsantwort von Gemini fehlt.",
-  "Missing Gemini word timestamps": "In der Antwort von Gemini fehlen die Wortzeitmarken.",
-  "Invalid Gemini word timestamp": "Gemini hat eine ungültige Wortzeitmarke geliefert.",
+  "Missing Gemini audio response":
+    "Die Transkriptionsantwort von Gemini fehlt.",
+  "Missing Gemini word timestamps":
+    "In der Antwort von Gemini fehlen die Wortzeitmarken.",
+  "Invalid Gemini word timestamp":
+    "Gemini hat eine ungültige Wortzeitmarke geliefert.",
   "Cloud transcription requires OpenAI or Gemini.":
     "Wähle OpenAI oder Google Gemini für die Cloud-Transkription.",
   "Unsupported language": "Diese Sprache wird nicht unterstützt.",
@@ -302,7 +365,11 @@ const german: Record<string, string> = {
 
 export function diagnostic(message: string, t: Translate): string {
   const raw = message.replace(/^Error: /, "");
-  if (/^error sending request for url \(http:\/\/127\.0\.0\.1:\d+\/v1\/chat\/completions\)$/.test(raw))
+  if (
+    /^error sending request for url \(http:\/\/127\.0\.0\.1:\d+\/v1\/chat\/completions\)$/.test(
+      raw,
+    )
+  )
     return t(
       "Die Anfrage an das lokale Modell wurde unterbrochen.",
       "The request to the local model was interrupted.",
@@ -320,7 +387,10 @@ export function diagnostic(message: string, t: Translate): string {
         /^(Microphone|Desktop audio): TerminalError \{ error: (?:Context \{ source: )?DeviceLost\b.*$/,
         "$1: Die Verbindung zum Audiogerät wurde unterbrochen. Ab diesem Zeitpunkt kann Ton fehlen. Prüfe, ob das Aufnahmegerät noch verbunden ist.",
       ],
-      [/^Local model returned HTTP (\d+)\.$/, "Das lokale Modell meldet HTTP $1."],
+      [
+        /^Local model returned HTTP (\d+)\.$/,
+        "Das lokale Modell meldet HTTP $1.",
+      ],
       [
         /^Provider returned HTTP (\d+)\. Check the key, model availability and quota\.$/,
         "Der Anbieter meldet HTTP $1. Prüfe API-Schlüssel, Modellzugriff und Kontingent.",

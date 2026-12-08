@@ -14,6 +14,8 @@ Desktop-App für lokale Meeting-Aufnahmen und KI-gestützte Protokolle. MeetingP
 - OpenAI und Google Gemini für Transkripte. OpenAI, Anthropic und Gemini für Text und Bilder. Gemini unterstützt zusätzlich native Videoclips. Der gewählte Anbieter legt für jede Aufgabe fest, ob ihre Verarbeitung lokal oder in der Cloud erfolgt. Die Cloud-Modellauswahl lädt beim Öffnen die verfügbare Liste des gewählten Anbieters und zeigt die neuesten passenden Modelle zuerst. Eigene Modell-IDs sind ebenfalls möglich.
 - Integrierter Downloadmanager für Whisper Small/Turbo und Qwen3-Text-/Vision-Modelle; Größen, Lizenzen, SHA-256-Prüfung, Abbruch und Löschung. Lokale Verarbeitung mit gebündeltem whisper.cpp/llama.cpp.
 - Exporte: Markdown, PDF mit eingebetteter Schrift, JSON, SRT und VTT.
+- Mehrere Auswertungen pro Meeting: Modelle, Sprache und Detailgrad nachträglich wählen; optional Audio und Video erneut verarbeiten. Fertige Ergebnisse mit ihren Quellen bleiben auswählbar.
+- Fünf Protokollvorlagen und eigene Vorlagen mit Arbeitsanweisungen, frei angeordneten Abschnitten, Aufgabentabellen und zusätzlichen Eingabefeldern. Vorlagen lassen sich als Markdown-Dateien teilen.
 - Schlüssel im Betriebssystem-Schlüsselspeicher; Sitzungs-Fallback. Keine zusätzliche Bibliotheksverschlüsselung und keine Telemetrie.
 
 Live verarbeitet abgeschlossene Audioabschnitte. Unterstützte OpenAI-Modelle zeigen auf Wunsch bereits während der Verarbeitung Text an. `gpt-4o-transcribe-diarize` liefert Sprecher und Zeitmarken. Die Sprecherkennungen gelten für den jeweiligen Audioabschnitt und lassen sich nachträglich bearbeiten. In der Modellauswahl lassen sich Cloud-Aufgaben mit öffentlichem Testaudio oder synthetischen Inhalten prüfen. Dabei können API-Kosten entstehen.
@@ -45,7 +47,12 @@ Vor dem ersten Browser-Test: `npx playwright install chromium`. `npm run dev` st
 2. Titel, Betriebsart, Mikrofon, Desktop-Ton und optional Videoquelle auswählen. Zuschnittkoordinaten beziehen sich auf Pixel der Quelle.
 3. Modelle, Sprache, Übertragungen und Anfragenbudget prüfen; notwendige Einwilligung bestätigen. Ein fünfsekündiger Audiotest prüft Geräte und Wiedergabe.
 4. Aufnahme starten; Pause/Fortsetzen auch mit **Strg+Umschalt+Leertaste** bzw. **Cmd+Umschalt+Leertaste**. Fehler und fehlende Audiodaten werden angezeigt.
-5. Ergebnisse prüfen, Transkript/Sprecher korrigieren, Auswertung erneut erstellen und exportieren. KI-Ausgaben sind Entwürfe.
+5. Ergebnisse prüfen und Transkript/Sprecher korrigieren. Über **Auswertung erstellen** Vorlage und Modelle wählen. Standardmäßig wird ein fertiges Transkript wiederverwendet; bei unvollständiger Verarbeitung ist die erneute Transkription vorausgewählt. KI-Ausgaben sind Entwürfe.
+6. Unter **Angezeigte Auswertung** eine Ergebnisversion wählen und als PDF, Markdown oder JSON exportieren. Der Quellenanhang für PDF/Markdown ist optional. SRT/VTT verwenden den Transkriptstand der ausgewählten Auswertung.
+
+**Fortsetzen** setzt den jüngsten unterbrochenen Durchlauf mit seinen gespeicherten Abschnitten fort. **Neue Auswertung starten** erzeugt ein neues Ergebnis und eigene Zwischenergebnisse. Das Anfragelimit gilt für den einzelnen Durchlauf; es ist keine Preisgrenze. Ausgabesprache und Transkriptionssprache sind unabhängig.
+
+Unter **Vorlagen** lassen sich mitgelieferte Vorlagen ansehen und duplizieren oder eigene Vorlagen erstellen. Arbeitsanweisungen bestimmen Inhalt, Stil und Aufbau. Änderungen erhöhen die Vorlagenversion; bereits gespeicherte Auswertungen behalten die verwendete Fassung. Export/Import verwendet Markdown mit JSON-Metadaten zwischen `---`-Zeilen. Ein Import legt eine neue eigene Vorlage an. Die Dateien liegen im Unterverzeichnis `templates` der Bibliothek. Vorlagen führen keine Programme oder externen Aktionen aus.
 
 Bibliothek und Modelle liegen im App-Datenverzeichnis `de.meetingpal.desktop`; der genaue Pfad steht in den Einstellungen. Für eine konsistente Sicherung die App beenden und das gesamte Verzeichnis kopieren. API-Schlüssel sind nicht Teil dieser Sicherung. Aufbewahrungsregeln sind standardmäßig aus.
 

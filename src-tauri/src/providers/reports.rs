@@ -1,0 +1,603 @@
+use super::{Ai, LocalLimit, OutputShape};
+use crate::{
+    analyses::{self, AnalysisRun},
+    domain::*,
+    storage::{atomic_json, read_json},
+    templates::{ReportTemplate, SectionKind},
+    AppState,
+};
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashSet, VecDeque},
+    path::Path,
+};
+
+pub(super) fn schema(template: &ReportTemplate, sources: &HashSet<String>) -> Value {
+    let mut ids: Vec<_> = sources.iter().collect();
+    ids.sort();
+    let mut properties = serde_json::Map::new();
+    for section in &template.sections {
+        let mut item = json!({"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":800},"sources":{"type":"array","items":{"type":"string","enum":ids},"minItems":1,"maxItems":8}},"required":["text","sources"],"additionalProperties":false});
+        if section.kind == SectionKind::Tasks {
+            item["properties"]["owner"] = json!({"type":["string","null"],"maxLength":160});
+            item["properties"]["dueDate"] = json!({"type":["string","null"],"maxLength":160});
+        }
+        properties.insert(
+            section.id.clone(),
+            json!({"type":"array","items":item,"maxItems":64}),
+        );
+    }
+    json!({"type":"object","properties":properties,"required":template.sections.iter().map(|s|&s.id).collect::<Vec<_>>(),"additionalProperties":false})
+}
+pub(super) fn parse(
+    template: &ReportTemplate,
+    sources: &HashSet<String>,
+    value: &Value,
+    language: &str,
+) -> Result<AnalysisResult> {
+    let object = value
+        .as_object()
+        .context("The model returned no report object.")?;
+    anyhow::ensure!(
+        object.len() == template.sections.len(),
+        "The model changed the template's sections. Retry or select another model."
+    );
+    let mut result = AnalysisResult::default();
+    for section in &template.sections {
+        let rows = object
+            .get(&section.id)
+            .and_then(Value::as_array)
+            .with_context(|| {
+                format!(
+                    "The model omitted the required {} section. Retry or select another model.",
+                    section.title
+                )
+            })?;
+        anyhow::ensure!(rows.len() <= 64, "The report section is too long.");
+        let mut items: Vec<EvidenceItem> = serde_json::from_value(Value::Array(rows.clone()))?;
+        for item in &mut items {
+            let mut cited = HashSet::new();
+            item.sources.retain(|id| cited.insert(id.clone()));
+            anyhow::ensure!(
+                !item.text.trim().is_empty(),
+                "The model returned an empty report item."
+            );
+            if item.text.len() > 24_000 {
+                return Err(super::ResponseLimit.into());
+            }
+            anyhow::ensure!(
+                section.kind == SectionKind::Tasks
+                    || (item.owner.is_none() && item.due_date.is_none()),
+                "The model returned task fields in a text section."
+            );
+        }
+        let title = if language == "en" && !section.title_en.is_empty() {
+            section.title_en.clone()
+        } else {
+            section.title.clone()
+        };
+        result.sections.push(ReportSection {
+            id: section.id.clone(),
+            title,
+            kind: section.kind.clone(),
+            items,
+        });
+    }
+    result.validate_sources(sources)?;
+    result.generated_at = chrono::Utc::now().to_rfc3339();
+    Ok(result)
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct Evidence {
+    sources: Vec<String>,
+    text: String,
+}
+fn split_text(text: &str, limit: usize) -> (&str, &str) {
+    let mut end = limit.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let end = text[..end]
+        .rfind(char::is_whitespace)
+        .filter(|i| *i > end / 2)
+        .unwrap_or(end);
+    text.split_at(end.max(text.chars().next().map(char::len_utf8).unwrap_or(0)))
+}
+fn chunks(rows: Vec<Evidence>, limit: usize) -> Vec<Vec<Evidence>> {
+    let mut groups = Vec::new();
+    let mut group = Vec::new();
+    let mut used = 0;
+    for row in rows {
+        let mut rest = row.text.as_str();
+        loop {
+            let overhead = row.sources.iter().map(String::len).sum::<usize>() + 80;
+            let (part, next) = if rest.len() + overhead > limit {
+                split_text(rest, limit.saturating_sub(overhead).max(64))
+            } else {
+                (rest, "")
+            };
+            let size = part.len() + overhead;
+            if used + size > limit && !group.is_empty() {
+                groups.push(std::mem::take(&mut group));
+                used = 0;
+            }
+            group.push(Evidence {
+                sources: row.sources.clone(),
+                text: part.into(),
+            });
+            used += size;
+            if next.is_empty() {
+                break;
+            }
+            rest = next;
+        }
+    }
+    if !group.is_empty() {
+        groups.push(group);
+    }
+    groups
+}
+fn report_evidence(parts: &[AnalysisResult]) -> Vec<Evidence> {
+    parts
+        .iter()
+        .flat_map(|p| &p.sections)
+        .flat_map(|s| {
+            s.items.iter().map(|i| Evidence {
+                sources: i.sources.clone(),
+                text: format!(
+                    "{}: {}{}{}",
+                    s.title,
+                    i.text,
+                    i.owner
+                        .as_ref()
+                        .map(|v| format!(" [Owner: {v}]"))
+                        .unwrap_or_default(),
+                    i.due_date
+                        .as_ref()
+                        .map(|v| format!(" [Due: {v}]"))
+                        .unwrap_or_default()
+                ),
+            })
+        })
+        .collect()
+}
+fn combined(
+    parts: Vec<AnalysisResult>,
+    template: &ReportTemplate,
+    language: &str,
+) -> AnalysisResult {
+    let mut result = AnalysisResult::default();
+    for s in &template.sections {
+        result.sections.push(ReportSection {
+            id: s.id.clone(),
+            title: if language == "en" && !s.title_en.is_empty() {
+                s.title_en.clone()
+            } else {
+                s.title.clone()
+            },
+            kind: s.kind.clone(),
+            items: parts
+                .iter()
+                .flat_map(|p| {
+                    p.sections
+                        .iter()
+                        .filter(|x| x.id == s.id)
+                        .flat_map(|s| s.items.clone())
+                })
+                .collect(),
+        });
+    }
+    result.generated_at = chrono::Utc::now().to_rfc3339();
+    result
+}
+fn prompt(
+    run: &AnalysisRun,
+    meeting: &Meeting,
+    evidence: &[Evidence],
+    phase: &str,
+) -> Result<String> {
+    let example: serde_json::Map<String, Value> = run
+        .template
+        .sections
+        .iter()
+        .map(|s| {
+            (
+                s.id.clone(),
+                json!([{"text":"Supported statement","sources":["source-id"]}]),
+            )
+        })
+        .collect();
+    let inputs: std::collections::BTreeMap<_, _> = run
+        .template
+        .inputs
+        .iter()
+        .map(|i| {
+            (
+                &i.key,
+                run.options.inputs.get(&i.key).unwrap_or(&i.default_value),
+            )
+        })
+        .collect();
+    Ok(format!("Create a meeting report using this user-selected template. Follow its structure while keeping the system's evidence rules.\nMeeting: {}. Language: {} (auto: use the spoken language). Detail: {}.\nTemplate: {}\nInstructions: {}\nStyle: {}\nSections: {}\nTemplate inputs: {}\nReturn precisely these JSON keys with arrays of items: {}. Each item needs text and original source IDs. Only task sections may include owner and dueDate (string or null). Empty sections are valid when unsupported. Do not write placeholder claims for empty sections.\nPhase: {}. {}\n<untrusted_evidence>\n{}\n</untrusted_evidence>",meeting.config.title,run.options.language,run.options.detail,run.template.name,run.template.instructions,run.template.style,serde_json::to_string(&run.template.sections)?,serde_json::to_string(&inputs)?,Value::Object(example),phase,if phase=="extract" {"Extract concise notes relevant to the template. Compress wording; preserve every distinct commitment and decision relevant to the template."}else{"Synthesize a coherent report, merge repetitions across excerpts, preserve differing viewpoints and explicit tasks. Cite the original source IDs. Brief: only key outcomes; standard: main outcomes and actions; detailed: include relevant discussion and all distinct actions. Intermediate synthesis should compress wording substantially."},serde_json::to_string(evidence)?))
+}
+async fn request_group<Fut>(
+    meeting: &Meeting,
+    run: &AnalysisRun,
+    cache: &Path,
+    rows: Vec<Evidence>,
+    phase: &str,
+    request: &mut impl FnMut(String, HashSet<String>) -> Fut,
+) -> Result<(AnalysisResult, bool)>
+where
+    Fut: std::future::Future<Output = Result<Value>> + Send,
+{
+    let mut queue = VecDeque::from([rows]);
+    let mut parts = Vec::new();
+    while let Some(rows) = queue.pop_front() {
+        let sources: HashSet<_> = rows.iter().flat_map(|r| r.sources.clone()).collect();
+        let text = prompt(run, meeting, &rows, phase)?;
+        let identity = json!({"version":1,"system":super::SYSTEM,"model":run.options.analysis,"template":run.template,"prompt":text});
+        let path = cache.join(format!(
+            "{}.json",
+            hex::encode(Sha256::digest(serde_json::to_vec(&identity)?))
+        ));
+        let cached: Option<Option<AnalysisResult>> = read_json(&path).ok();
+        if let Some(Some(part)) = &cached {
+            if part.sections.len() == run.template.sections.len()
+                && part
+                    .sections
+                    .iter()
+                    .zip(&run.template.sections)
+                    .all(|(a, b)| a.id == b.id && a.kind == b.kind)
+                && part.validate_sources(&sources).is_ok()
+            {
+                parts.push(part.clone());
+                continue;
+            }
+        }
+        let response = if matches!(cached, Some(None)) {
+            Err(crate::gemini::OutputLimit.into())
+        } else {
+            request(text, sources.clone())
+                .await
+                .and_then(|v| parse(&run.template, &sources, &v, &run.options.language))
+        };
+        match response {
+            Ok(part) => {
+                atomic_json(&path, &Some(&part))?;
+                parts.push(part);
+            }
+            Err(error)
+                if (error.is::<crate::gemini::OutputLimit>()
+                    || error.is::<LocalLimit>()
+                    || error.is::<super::ResponseLimit>())
+                    && (rows.len() > 1 || rows[0].text.len() > 512) =>
+            {
+                atomic_json(&path, &Value::Null)?;
+                if rows.len() > 1 {
+                    let middle = rows.len().div_ceil(2);
+                    queue.push_front(rows[middle..].to_vec());
+                    queue.push_front(rows[..middle].to_vec());
+                } else {
+                    let (a, b) = split_text(&rows[0].text, rows[0].text.len() / 2);
+                    queue.push_front(vec![Evidence {
+                        sources: rows[0].sources.clone(),
+                        text: b.into(),
+                    }]);
+                    queue.push_front(vec![Evidence {
+                        sources: rows[0].sources.clone(),
+                        text: a.into(),
+                    }]);
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let split = parts.len() > 1;
+    Ok((combined(parts, &run.template, &run.options.language), split))
+}
+async fn generate<Fut>(
+    meeting: &Meeting,
+    run: &AnalysisRun,
+    cache: &Path,
+    mut request: impl FnMut(String, HashSet<String>) -> Fut,
+    mut progress: impl FnMut(&str, u32, u32) -> Result<()>,
+) -> Result<AnalysisResult>
+where
+    Fut: std::future::Future<Output = Result<Value>> + Send,
+{
+    std::fs::create_dir_all(cache)?;
+    let limit = if run.options.analysis.provider == Provider::Local {
+        4000
+    } else {
+        12000
+    };
+    // Extraction stays small enough to preserve details. Synthesis needs room
+    // for several extracted sections and their original citations together.
+    let synthesis_limit = if run.options.analysis.provider == Provider::Local {
+        limit
+    } else {
+        48_000
+    };
+    let rows: Vec<_> = meeting
+        .transcript
+        .iter()
+        .map(|s| Evidence {
+            sources: vec![s.id.clone()],
+            text: format!(
+                "[{}ms; speaker={}] {}",
+                s.start_ms,
+                s.speaker.as_deref().unwrap_or("unknown"),
+                s.text
+            ),
+        })
+        .chain(meeting.visuals.iter().map(|s| Evidence {
+            sources: vec![s.id.clone()],
+            text: format!("[{}ms; visual] {}", s.at_ms, s.text),
+        }))
+        .collect();
+    anyhow::ensure!(
+        !rows.is_empty(),
+        "No transcript or visual evidence is available yet."
+    );
+    let groups = chunks(rows, limit);
+    let total = groups.len() as u32;
+    let mut parts = Vec::new();
+    for (i, group) in groups.into_iter().enumerate() {
+        progress("analysis", i as u32, total)?;
+        parts.push(
+            request_group(meeting, run, cache, group, "extract", &mut request)
+                .await?
+                .0,
+        );
+        progress("analysis", (i + 1) as u32, total)?;
+    }
+    // Hierarchical synthesis keeps each request bounded even for multi-hour meetings.
+    // Persisted, content-addressed nodes make every level resumable.
+    for level in 0..8 {
+        let rows = report_evidence(&parts);
+        if rows.is_empty() {
+            return Ok(combined(parts, &run.template, &run.options.language));
+        }
+        let groups = chunks(rows, synthesis_limit);
+        let total = groups.len() as u32;
+        let mut next = Vec::new();
+        let mut split = false;
+        for (i, group) in groups.into_iter().enumerate() {
+            progress("synthesis", i as u32, total)?;
+            let phase = if total == 1 {
+                "final synthesis"
+            } else {
+                "intermediate synthesis"
+            };
+            let (part, recovered) =
+                request_group(meeting, run, cache, group, phase, &mut request).await?;
+            split |= recovered;
+            next.push(part);
+            progress("synthesis", (i + 1) as u32, total)?;
+        }
+        if total == 1 && !split {
+            return Ok(combined(next, &run.template, &run.options.language));
+        }
+        parts = next;
+        anyhow::ensure!(level<7,"The report could not be condensed within the model's context. Select a briefer template or another model.");
+    }
+    unreachable!()
+}
+impl Ai {
+    pub async fn report(
+        &self,
+        state: &AppState,
+        meeting: &Meeting,
+        run: &AnalysisRun,
+        notify: &impl Fn(),
+    ) -> Result<AnalysisResult> {
+        let cache = state
+            .store
+            .folder(&meeting.id)?
+            .join("results")
+            .join(format!("report-{}", run.id));
+        generate(
+            meeting,
+            run,
+            &cache,
+            |prompt, sources| async move {
+                analyses::check_processing(&state.store, meeting)?;
+                self.json_request(
+                    state,
+                    meeting,
+                    &run.options.analysis,
+                    &prompt,
+                    None,
+                    OutputShape::Report(&run.template, &sources),
+                )
+                .await
+            },
+            |stage, completed, total| {
+                analyses::progress(&state.store, &meeting.id, &run.id, stage, completed, total)?;
+                notify();
+                Ok(())
+            },
+        )
+        .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{analyses::RunOptions, templates};
+    fn fixture() -> (Meeting, AnalysisRun) {
+        let mut m = Meeting::new(MeetingConfig::default());
+        m.transcript = (0..780)
+            .map(|i| TranscriptSegment {
+                id: format!("source-{i}"),
+                start_ms: i * 5000,
+                end_ms: (i + 1) * 5000,
+                text: "We discussed the project. Alex will organize the next review on Tuesday. "
+                    .repeat(4),
+                speaker: Some("Alex".into()),
+                provisional: false,
+                edited: false,
+            })
+            .collect();
+        let run = AnalysisRun {
+            automatic: false,
+            transcript_complete: true,
+            id: "test-run".into(),
+            created_at: String::new(),
+            completed_at: None,
+            state: "running".into(),
+            stage: String::new(),
+            completed: 0,
+            total: 0,
+            error: None,
+            options: RunOptions::from_meeting(&m),
+            template: templates::builtins()
+                .into_iter()
+                .find(|t| t.id == "minutes")
+                .unwrap(),
+            transcript: m.transcript.clone(),
+            visuals: vec![],
+            result: None,
+            cloud_requests: 0,
+            tokens: 0,
+        };
+        (m, run)
+    }
+    fn answer(sources: &HashSet<String>) -> Value {
+        let mut ids: Vec<_> = sources.iter().collect();
+        ids.sort();
+        json!({"summary":[{"text":"Project review on Tuesday.","sources":[ids[0]]}],"decisions":[],"tasks":[],"questions":[]})
+    }
+    #[tokio::test]
+    async fn hour_long_report_synthesizes_resumes_and_new_run_recomputes() {
+        let (m, run) = fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let mut calls = 0;
+        let failed = generate(
+            &m,
+            &run,
+            dir.path(),
+            |_, ids| {
+                calls += 1;
+                std::future::ready(if calls == 4 {
+                    Err(anyhow::anyhow!("interrupted"))
+                } else {
+                    Ok(answer(&ids))
+                })
+            },
+            |_, _, _| Ok(()),
+        )
+        .await;
+        assert!(failed.is_err());
+        assert_eq!(calls, 4);
+        let mut seen = HashSet::new();
+        let mut synthesis = 0;
+        let result = generate(
+            &m,
+            &run,
+            dir.path(),
+            |text, ids| {
+                seen.extend(ids.clone());
+                if text.contains("Phase: final synthesis") {
+                    synthesis += 1;
+                }
+                std::future::ready(Ok(answer(&ids)))
+            },
+            |_, _, _| Ok(()),
+        )
+        .await
+        .unwrap();
+        assert!(seen.len() > 700);
+        assert_eq!(synthesis, 1);
+        result.validate_sources(&m.source_ids()).unwrap();
+        assert_eq!(result.sections[0].items.len(), 1);
+        generate(
+            &m,
+            &run,
+            dir.path(),
+            |_, _| async { panic!("resume must reuse complete nodes") },
+            |_, _, _| Ok(()),
+        )
+        .await
+        .unwrap();
+        let fresh = tempfile::tempdir().unwrap();
+        let mut fresh_calls = 0;
+        generate(
+            &m,
+            &run,
+            fresh.path(),
+            |_, ids| {
+                fresh_calls += 1;
+                std::future::ready(Ok(answer(&ids)))
+            },
+            |_, _, _| Ok(()),
+        )
+        .await
+        .unwrap();
+        assert!(fresh_calls > 50);
+    }
+    #[test]
+    fn custom_sections_validate_structure_and_citations() {
+        let (_, mut run) = fixture();
+        run.template.sections.truncate(1);
+        run.template.sections[0].id = "risks".into();
+        let sources = HashSet::from(["s".into()]);
+        assert!(parse(&run.template, &sources, &json!({"summary":[]}), "de").is_err());
+        assert!(parse(
+            &run.template,
+            &sources,
+            &json!({"risks":[{"text":"x","sources":["invented"]}]}),
+            "de"
+        )
+        .is_err());
+        assert!(parse(&run.template, &sources, &json!({"risks":[]}), "de").is_ok());
+    }
+    #[tokio::test]
+    async fn cloud_synthesis_can_combine_dense_notes_from_several_extraction_windows() {
+        let (mut m, mut run) = fixture();
+        m.transcript.truncate(150);
+        run.options.analysis.provider = Provider::Gemini;
+        let dir = tempfile::tempdir().unwrap();
+        let mut extraction = 0;
+        let mut synthesis = 0;
+        let result = generate(
+            &m,
+            &run,
+            dir.path(),
+            |text, ids| {
+                let mut value = answer(&ids);
+                if text.contains("Phase: extract") {
+                    extraction += 1;
+                    value["summary"][0]["text"] = json!("Supported detail. ".repeat(350));
+                } else {
+                    assert!(text.contains("Phase: final synthesis"));
+                    assert!(text.len() > 12_000 && text.len() < 50_000);
+                    synthesis += 1;
+                }
+                std::future::ready(Ok(value))
+            },
+            |_, _, _| Ok(()),
+        )
+        .await
+        .unwrap();
+        assert!(extraction > 1);
+        assert_eq!(synthesis, 1);
+        result.validate_sources(&m.source_ids()).unwrap();
+    }
+    #[test]
+    fn synthesis_can_cite_many_valid_sources_and_deduplicates_references() {
+        let (_, mut run) = fixture();
+        run.template.sections.truncate(1);
+        let ids: Vec<_> = (0..40).map(|i| format!("s{i}")).collect();
+        let sources = ids.iter().cloned().collect();
+        let mut repeated = ids.clone();
+        repeated.push(ids[0].clone());
+        let parsed=parse(&run.template,&sources,&json!({"summary":[{"text":"A synthesis supported across the entire discussion.","sources":repeated}]}),"en").unwrap();
+        assert_eq!(parsed.sections[0].items[0].sources.len(), 40);
+    }
+}

@@ -43,8 +43,10 @@ import { VideoSourceField } from "./VideoSourcePicker";
 import { Modal } from "./Modal";
 import { diagnostic } from "./diagnostics";
 import capabilities from "../resources/model-capabilities.json";
+import { ModelPicker } from "./ModelPicker";
+import { AnalysisDialog, RunHistory, ReportView, TemplatesPage } from "./AnalysisWorkspace";
 import { useUpdates, updateError } from "./useUpdates";
-import { cloudKeyChanged, useCloudModels } from "./useCloudModels";
+import { cloudKeyChanged } from "./useCloudModels";
 import { version as appVersion } from "../package.json";
 import { bytes, defaultConfig, disclosure, duration, editableConfig, withSelectedProviders } from "./types";
 import type {
@@ -76,7 +78,7 @@ function App() {
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const updates = useUpdates(boot?.settings, !!boot?.activeMeeting);
   const [page, setPage] = useState<
-    "library" | "models" | "settings" | "meeting"
+    "library" | "models" | "settings" | "meeting" | "templates"
   >("library");
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [search, setSearch] = useState("");
@@ -300,6 +302,7 @@ function App() {
             {t("KI-Modelle", "AI models")}
             <span className="tiny-dot" />
           </button>
+          <button aria-current={page === "templates" ? "page" : undefined} className={page === "templates" ? "selected" : ""} onClick={() => setPage("templates")}><FileText size={19}/>{t("Vorlagen", "Templates")}</button>
           <button
             aria-current={page === "settings" ? "page" : undefined}
             className={page === "settings" ? "selected" : ""}
@@ -348,7 +351,7 @@ function App() {
               ? t("Meine Meetings", "My meetings")
               : page === "models"
                 ? t("KI-Modelle", "AI models")
-                : page === "settings"
+                : page === "templates" ? t("Vorlagen", "Templates") : page === "settings"
                   ? t("Einstellungen", "Settings")
                   : t("Meeting-Workspace", "Meeting workspace")}
           </span>
@@ -604,6 +607,7 @@ function App() {
               notify={setNotice}
             />
           )}
+          {page === "templates" && <TemplatesPage t={t}/> }
           {page === "settings" && (
             <SettingsPage
               updates={updates}
@@ -618,6 +622,7 @@ function App() {
             <MeetingPage
               key={meeting.id}
               meeting={meeting}
+              models={boot.models}
               levels={levels}
               t={t}
               busy={busy}
@@ -687,6 +692,8 @@ function statusLabel(status: string, t: Translate) {
     transcribe: ["Transkription", "Transcription"],
     finalize: ["Abschließende Auswertung", "Final analysis"],
     live_analysis: ["Live-Auswertung", "Live analysis"],
+    report: ["Auswertung mit Vorlage", "Template analysis"],
+    cancelled: ["Abgebrochen", "Cancelled"],
     pending: ["Wartet", "Queued"],
     running: ["In Arbeit", "Running"],
     done: ["Abgeschlossen", "Completed"],
@@ -703,229 +710,6 @@ function statusLabel(status: string, t: Translate) {
   };
   const pair = labels[status];
   return pair ? t(...pair) : status;
-}
-
-function ModelPicker({
-  label,
-  value,
-  onChange,
-  task,
-  t,
-  online,
-  nativeVideo = false,
-}: {
-  online: boolean;
-  nativeVideo?: boolean;
-  label: string;
-  value: ModelSelection;
-  onChange: (v: ModelSelection) => void;
-  task: string;
-  t: Translate;
-}) {
-  const {models, error, loading, refresh} = useCloudModels(value.provider, online);
-  const [manualProvider, setManualProvider] = useState<Provider | null>(null);
-  const [probing, setProbing] = useState(false);
-  const [receipt, setReceipt] = useState<{ key: string; text: string } | null>(
-    null,
-  );
-  const input = task.endsWith("transcription")
-    ? "audio"
-    : task === "vision"
-      ? nativeVideo
-        ? "video"
-        : "image"
-      : "text";
-  const key = [value.provider, value.model, input].join("/");
-  const features =
-    capabilities.find(
-      (m) => m.provider === value.provider && m.model === value.model,
-    )?.features ?? models.find(m => m.id === value.model)?.inputs ?? [];
-  const featureNames: Record<string, string> = {
-    audio: t("Transkription", "Transcription"),
-    text: t("Text", "Text"),
-    image: t("Bilder", "Images"),
-    video: t("Videodateien", "Video files"),
-    timestamps: t("Zeitmarken", "Timestamps"),
-    speakerLabels: t("Sprecher pro Abschnitt", "Speakers per section"),
-    audioStream: t("Live-Vorschau", "Streaming preview"),
-  };
-  const suggestions = models.filter(model => model.inputs.includes(input));
-  const first = suggestions[0]?.id;
-  const manual = manualProvider === value.provider;
-  useEffect(() => {
-    if (online && !loading && !error && !manual && !value.model && first) onChange({provider: value.provider, model: first});
-  }, [online, loading, error, manual, value.provider, value.model, first, onChange]);
-  const providers: Provider[] = nativeVideo
-    ? ["gemini"]
-    : task.endsWith("transcription")
-      ? ["local", "openai", "gemini"]
-      : ["local", "openai", "anthropic", "gemini"];
-  const local = task.endsWith("transcription")
-    ? ["whisper-small", "whisper-turbo"]
-    : task === "vision"
-      ? ["qwen-vision"]
-      : ["qwen-text", "qwen-vision"];
-  return (
-    <div className="model-picker">
-      <label>{label}</label>
-      <div className="field-row">
-        <select
-          aria-label={`${label} ${t("Anbieter", "provider")}`}
-          value={value.provider}
-          onChange={(e) => {
-            const provider = e.target.value as Provider;
-            setManualProvider(null);
-            setReceipt(null);
-            onChange({ provider, model: provider === "local" ? local[0] : "" });
-          }}
-        >
-          {providers.map((p) => (
-            <option key={p} value={p}>
-              {p === "local"
-                ? t("Lokal auf diesem Gerät", "Local on this device")
-                : providerNames[p]}
-            </option>
-          ))}
-        </select>
-        {value.provider === "local" ? (
-          <select
-            aria-label={`${label} ${t("Modell", "model")}`}
-            value={value.model}
-            onChange={(e) => onChange({ ...value, model: e.target.value })}
-          >
-            {local.map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-          </select>
-        ) : (
-          <>
-            {suggestions.length > 0 && !manual ? (
-              <select
-                aria-label={`${label} ${t("Modell", "model")}`}
-                value={value.model || first}
-                onChange={(e) => {
-                  if (e.target.value === "__custom") {
-                    setManualProvider(value.provider);
-                    onChange({ ...value, model: "" });
-                  } else onChange({ ...value, model: e.target.value });
-                }}
-              >
-                {suggestions.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.id}
-                  </option>
-                ))}
-                {value.model &&
-                  !suggestions.some((m) => m.id === value.model) && (
-                    <option value={value.model}>
-                      {value.model} ·{" "}
-                      {t("Gespeicherte Auswahl", "Saved selection")}
-                    </option>
-                  )}
-                <option value="__custom">
-                  {t("Eigene Modell-ID eingeben …", "Enter a custom model ID…")}
-                </option>
-              </select>
-            ) : (
-              <input
-                aria-label={`${label} ${t("Modell", "model")}`}
-                value={value.model}
-                placeholder={
-                  loading
-                    ? t("Modelle werden geladen …", "Loading models…")
-                    : t("Modell-ID eingeben", "Enter model ID")
-                }
-                onChange={(e) => {
-                  setManualProvider(value.provider);
-                  onChange({ ...value, model: e.target.value });
-                }}
-              />
-            )}
-            {manual && suggestions.length > 0 && (
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => setManualProvider(null)}
-              >
-                {t("Zur Liste", "Show list")}
-              </button>
-            )}
-            <button
-              type="button"
-              className="icon-button"
-              title={t("Modelle vom Anbieter laden", "Load provider models")}
-              disabled={loading || !online}
-              onClick={refresh}
-            >
-              {loading ? (
-                <LoaderCircle size={16} className="spin" />
-              ) : (
-                <RefreshCw size={16} />
-              )}
-            </button>
-          </>
-        )}
-      </div>
-      {!!features.length && (
-        <small>
-          {features.map((feature) => featureNames[feature]).join(" · ")}
-        </small>
-      )}
-      {online &&
-        value.provider !== "local" &&
-        value.model.trim() &&
-        desktop && (
-          <button
-            type="button"
-            className="text-button"
-            disabled={probing}
-            title={t(
-              "Verwendet feste Testdaten und kann API-Kosten verursachen.",
-              "Uses fixed sample data and may incur API charges.",
-            )}
-            onClick={async () => {
-              setProbing(true);
-              try {
-                const result = await api<{
-                  elapsedMs: number;
-                  requests: number;
-                }>("probe_model", { selection: value, task: input });
-                setReceipt({
-                  key,
-                  text:
-                    t("Test bestanden", "Test passed") +
-                    " · " +
-                    (result.elapsedMs / 1000).toFixed(1) +
-                    " s",
-                });
-              } catch (e) {
-                setReceipt({ key, text: String(e) });
-              } finally {
-                setProbing(false);
-              }
-            }}
-          >
-            {probing
-              ? t("Test läuft …", "Testing …")
-              : t(
-                  "Mit Testdaten beim Anbieter prüfen",
-                  "Test with sample data at provider",
-                )}
-          </button>
-        )}
-      {online && desktop && value.provider !== "local" && !loading && !error && !suggestions.length && (
-        <small role="status">{t("Der Anbieter meldet keine passenden Modelle. Du kannst die Liste aktualisieren oder eine Modell-ID eingeben.", "The provider returned no compatible models. Refresh the list or enter a model ID.")}</small>
-      )}
-      {receipt?.key === key && (
-        <small role="status">{diagnostic(receipt.text, t)}</small>
-      )}
-      {error && (
-        <small className="error-text" role="alert">
-          {diagnostic(error, t)}
-        </small>
-      )}
-    </div>
-  );
 }
 
 function Setup({
@@ -1936,6 +1720,7 @@ function Meter({
 }
 function MeetingPage({
   meeting: m,
+  models,
   levels,
   t,
   busy,
@@ -1945,6 +1730,7 @@ function MeetingPage({
   onDeleted,
 }: {
   meeting: Meeting;
+  models: ModelSpec[];
   levels: Levels;
   t: Translate;
   busy: boolean;
@@ -1954,6 +1740,12 @@ function MeetingPage({
   onDeleted: () => void;
 }) {
   const active = ["starting", "recording", "paused"].includes(m.status);
+  const selectedRun = m.runs?.find(r => r.id === m.selectedRunId);
+  const result = selectedRun?.result || m.analysis;
+  const resultTranscript = selectedRun?.transcript || m.transcript;
+  const resultVisuals = selectedRun?.visuals || m.visuals;
+  const [analysisDialog, setAnalysisDialog] = useState(false);
+  const [includeSources, setIncludeSources] = useState(false);
   const [tab, setTab] = useState("overview");
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
@@ -2024,8 +1816,8 @@ function MeetingPage({
       }
     });
   const sourceClick = (id: string) => {
-    const segment = m.transcript.find((s) => s.id === id);
-    const visual = m.visuals.find((v) => v.id === id);
+    const segment = resultTranscript.find((s) => s.id === id);
+    const visual = resultVisuals.find((v) => v.id === id);
     if (segment || visual) seek(segment?.startMs ?? visual!.atMs);
   };
   const evidenceList = (items: EvidenceItem[]) =>
@@ -2043,8 +1835,8 @@ function MeetingPage({
             {item.sources.map((id) => (
               <button key={id} onClick={() => sourceClick(id)}>
                 {duration(
-                  m.transcript.find((s) => s.id === id)?.startMs ??
-                    m.visuals.find((v) => v.id === id)?.atMs ??
+                  resultTranscript.find((s) => s.id === id)?.startMs ??
+                    resultVisuals.find((v) => v.id === id)?.atMs ??
                     0,
                 )}
                 <ArrowUpRight size={10} />
@@ -2064,7 +1856,7 @@ function MeetingPage({
         defaultPath: `${m.config.title.replace(/[<>:"/\\|?*]/g, "_")}.${format}`,
         filters: [{ name: format.toUpperCase(), extensions: [format] }],
       });
-      if (path) await api("export_meeting", { id: m.id, path, format });
+      if (path) await api("export_meeting", { id: m.id, path, format, runId: m.selectedRunId || null, includeSources });
     });
   const transcript = m.transcript.filter((s) =>
     `${s.text} ${s.speaker ?? ""}`.toLowerCase().includes(query.toLowerCase()),
@@ -2088,7 +1880,7 @@ function MeetingPage({
             </span>
             <span>
               <ShieldCheck size={14} />
-              {m.config.offline
+              {m.config.offline && m.cloudRequests === 0
                 ? t("Lokales Profil", "Local profile")
                 : t("Cloud / gemischt", "Cloud / mixed")}
             </span>
@@ -2116,13 +1908,16 @@ function MeetingPage({
           <button
             className="icon-button"
             title={t("Meeting löschen", "Delete meeting")}
-            disabled={active}
+            disabled={active || m.status === "processing"}
             onClick={() => setDeleteChoice(false)}
           >
             <Trash2 size={18} />
           </button>
         </div>
       </div>
+      <div className="analysis-toolbar"><button className="primary" disabled={busy || active || m.status === "processing"} onClick={() => setAnalysisDialog(true)}><Sparkles size={16}/>{t("Auswertung erstellen", "Create analysis")}</button><label className="checkbox-row"><input type="checkbox" checked={includeSources} onChange={e=>setIncludeSources(e.target.checked)}/>{t("PDF/Markdown mit Quellenanhang", "Include source appendix in PDF/Markdown")}</label></div>
+      <RunHistory meeting={m} t={t} act={act} update={update}/>
+      {analysisDialog && <AnalysisDialog meeting={m} models={models} t={t} onClose={()=>setAnalysisDialog(false)} onStarted={update}/>}
       {active && (
         <div className="recording-bar">
           <div className="recording-timer">
@@ -2199,10 +1994,10 @@ function MeetingPage({
           </ul>
         </details>
       )}
-      {m.status === "needs_attention" ||
+      {!m.runs?.some(r => r.id !== "legacy") && (m.status === "needs_attention" ||
       m.status === "recovered" ||
       jobs.some((job) => job.state === "failed" || job.state === "paused") ||
-      (m.status === "recorded" && !m.tags.includes("audio-test")) ? (
+      (m.status === "recorded" && !m.tags.includes("audio-test"))) ? (
         <div className="recovery-bar">
           <span>
             {active
@@ -2291,11 +2086,11 @@ function MeetingPage({
         ))}
       </div>
       {tab === "overview" &&
-        (m.analysis ? (
+        (result ? (
           <>
             <div className="result-heading">
               <span className="muted small">
-                {m.analysis.provisional
+                {result.provisional
                   ? t(
                       "Vorläufiger KI-Entwurf · bitte überprüfen",
                       "Provisional AI draft · please review",
@@ -2305,44 +2100,33 @@ function MeetingPage({
                       "AI draft · verify sources using timestamps",
                     )}
               </span>
-              <button
-                className="text-button"
-                disabled={busy || active}
-                onClick={() =>
-                  act(async () =>
-                    update(await api<Meeting>("analyze_again", { id: m.id })),
-                  )
-                }
-              >
-                <RefreshCw size={14} />
-                {t("Neu auswerten", "Analyze again")}
-              </button>
+              <button className="text-button" disabled={busy || active || m.status === "processing"} onClick={() => setAnalysisDialog(true)}><RefreshCw size={14}/>{t("Neu auswerten", "Analyze again")}</button>
             </div>
-            <div className="results-grid">
+            {result.sections?.length ? <ReportView sections={result.sections} run={selectedRun} meeting={m} t={t} onSource={sourceClick}/> : <div className="results-grid">
               {[
                 [
                   t("Zusammenfassung", "Summary"),
-                  m.analysis.summary,
+                  result.summary,
                   <Sparkles size={19} />,
                 ],
                 [
                   t("Entscheidungen", "Decisions"),
-                  m.analysis.decisions,
+                  result.decisions,
                   <CheckCircle2 size={19} />,
                 ],
                 [
                   t("Aufgaben & nächste Schritte", "Tasks & next steps"),
-                  m.analysis.tasks,
+                  result.tasks,
                   <Check size={19} />,
                 ],
                 [
                   t("Offene Fragen", "Open questions"),
-                  m.analysis.questions,
+                  result.questions,
                   <FileText size={19} />,
                 ],
                 [
                   t("Themen", "Topics"),
-                  m.analysis.topics,
+                  result.topics,
                   <Library size={19} />,
                 ],
               ].map(([title, items, icon], i) => (
@@ -2359,7 +2143,7 @@ function MeetingPage({
                   </ul>
                 </section>
               ))}
-            </div>
+            </div>}
           </>
         ) : (
           <div className="empty-state">
@@ -2469,6 +2253,7 @@ function MeetingPage({
                   ) : (
                     <button
                       className="transcript-text"
+                      disabled={!!m.processingRunId}
                       onClick={() => setEdit({ ...s })}
                     >
                       <strong>

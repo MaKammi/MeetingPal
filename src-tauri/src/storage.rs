@@ -104,7 +104,9 @@ impl Store {
         safe_child(&self.root.join("meetings"), id)
     }
     pub fn load(&self, id: &str) -> Result<Meeting> {
-        read_json(&self.folder(id)?.join("meeting.json"))
+        let mut meeting = read_json(&self.folder(id)?.join("meeting.json"))?;
+        crate::analyses::migrate(&mut meeting);
+        Ok(meeting)
     }
     pub fn save(&self, meeting: &Meeting) -> Result<()> {
         let _guard = self.gate.lock().unwrap();
@@ -158,6 +160,7 @@ impl Store {
             }
             let path = entry.path().join("meeting.json");
             if let Ok(mut meeting) = read_json::<Meeting>(&path) {
+                crate::analyses::migrate(&mut meeting);
                 if matches!(meeting.status.as_str(), "recording" | "paused" | "starting") {
                     if let Ok(manifest) = read_json::<crate::capture::CaptureManifest>(
                         &entry.path().join("capture.json"),
@@ -171,6 +174,15 @@ impl Store {
                     atomic_json(&path, &meeting)?;
                 }
                 self.index(&meeting)?;
+                if let Some(run_id) = &meeting.processing_run_id {
+                    if meeting.runs.iter().any(|r| {
+                        r.id == *run_id
+                            && matches!(r.state.as_str(), "queued" | "running" | "cancelled")
+                    }) {
+                        self.supersede_failed_jobs(&meeting.id)?;
+                        self.ensure_report_job(&crate::analyses::job(&meeting.id, run_id))?;
+                    }
+                }
             }
         }
         Ok(())
@@ -224,6 +236,20 @@ impl Store {
     }
     pub fn retry_jobs(&self, id: &str) -> Result<()> {
         self.db.lock().unwrap().execute("UPDATE jobs SET state='pending',attempts=0,error=NULL,next_at=0 WHERE meeting_id=?1 AND state IN ('failed','paused')", [id])?;
+        Ok(())
+    }
+    pub fn supersede_failed_jobs(&self, id: &str) -> Result<()> {
+        self.db.lock().unwrap().execute("UPDATE jobs SET state='cancelled' WHERE meeting_id=?1 AND state IN ('failed','paused')", [id])?;
+        Ok(())
+    }
+    pub fn retry_report_job(&self, id: &str) -> Result<()> {
+        self.db.lock().unwrap().execute("UPDATE jobs SET state='pending',attempts=0,error=NULL,next_at=0 WHERE id=?1 AND state='failed'", [id])?;
+        Ok(())
+    }
+    pub fn ensure_report_job(&self, job: &Job) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        db.execute("INSERT OR IGNORE INTO jobs(id,meeting_id,kind,payload,state) VALUES(?1,?2,'report',?3,'pending')",params![job.id,job.meeting_id,job.payload])?;
+        db.execute("UPDATE jobs SET state='pending',error=NULL,next_at=0 WHERE id=?1 AND state IN ('failed','paused','cancelled')",[&job.id])?;
         Ok(())
     }
     pub fn has_active_jobs(&self) -> Result<bool> {

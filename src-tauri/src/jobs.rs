@@ -96,6 +96,71 @@ mod refinement_tests {
     }
 
     #[tokio::test]
+    async fn a_new_model_pass_reprocesses_unedited_audio_with_new_source_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, meeting) = fixture(dir.path(), 25);
+        let m = store
+            .update(&meeting.id, |m| {
+                m.status = "recorded".into();
+                m.config.consent = true;
+                m.transcript = vec![
+                    TranscriptSegment {
+                        id: "final-000000-0".into(),
+                        start_ms: 0,
+                        end_ms: 5000,
+                        text: "Manual correction".into(),
+                        speaker: Some("Alex".into()),
+                        provisional: false,
+                        edited: true,
+                    },
+                    TranscriptSegment {
+                        id: "final-000000-1".into(),
+                        start_ms: 5000,
+                        end_ms: 60000,
+                        text: "Old recognition".into(),
+                        speaker: None,
+                        provisional: false,
+                        edited: false,
+                    },
+                ];
+                Ok(())
+            })
+            .unwrap();
+        let mut options = crate::analyses::RunOptions::from_meeting(&m);
+        options.transcription = Some(m.config.transcription.clone());
+        let run = crate::analyses::start(&store, &m.id, options).unwrap();
+        let mut calls = Vec::new();
+        refine_sections(
+            &store,
+            &run,
+            || {},
+            |_, section| {
+                calls.push((section.start_ms, section.end_ms));
+                std::future::ready(Ok(speech(&section)))
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(calls, [(5000, 60000), (60000, 120000), (120000, 125000)]);
+        let saved = store.load(&m.id).unwrap();
+        assert_eq!(saved.transcript[0].text, "Manual correction");
+        assert!(saved.transcript[0].edited);
+        assert!(saved.transcript_complete);
+        assert!(saved.transcript[1]
+            .id
+            .contains(run.processing_run_id.as_ref().unwrap()));
+        assert!(!saved.transcript.iter().any(|s| s.text == "Old recognition"));
+        refine_sections(
+            &store,
+            &saved,
+            || {},
+            |_, _| async { panic!("resume must reuse this run's completed transcription") },
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
     async fn output_limits_split_and_resume_without_repeating_completed_audio_or_edits() {
         let dir = tempfile::tempdir().unwrap();
         let (store, meeting) = fixture(dir.path(), 25);
@@ -228,6 +293,19 @@ pub fn start(state: Arc<AppState>, app: tauri::AppHandle) {
                             && job.attempts < 2;
                         let error = result.err().map(|e| e.to_string());
                         let _ = state.store.finish_job(&job.id, error.as_deref(), retry);
+                        if job.kind == "report" {
+                            if let Some(error) = &error {
+                                let _ = crate::analyses::fail(
+                                    &state.store,
+                                    &job.meeting_id,
+                                    &job.payload,
+                                    error,
+                                    retry,
+                                );
+                            }
+                            let _ = app.emit("meeting-changed", &job.meeting_id);
+                            continue;
+                        }
                         if let Some(error) = error {
                             if !retry {
                                 let _ = state.store.update(&job.meeting_id, |m| {
@@ -255,6 +333,12 @@ pub fn start(state: Arc<AppState>, app: tauri::AppHandle) {
 async fn process(state: &AppState, job: &Job, app: &tauri::AppHandle) -> Result<()> {
     let meeting = state.store.load(&job.meeting_id)?;
     match job.kind.as_str() {
+        "report" => {
+            crate::analyses::process(state, &job.meeting_id, &job.payload, || {
+                let _ = app.emit("meeting-changed", &job.meeting_id);
+            })
+            .await?;
+        }
         "transcribe" => {
             let segment = meeting
                 .media
@@ -307,6 +391,10 @@ async fn process(state: &AppState, job: &Job, app: &tauri::AppHandle) -> Result<
             }
         }
         "finalize" => {
+            // A restart may replay the hand-off after the report was already queued.
+            if meeting.runs.iter().any(|r| r.automatic) {
+                return Ok(());
+            }
             crate::media::playback(&state.store, &state.runtimes, &meeting.id).await?;
             refine_transcript(state, &meeting, || {
                 let _ = app.emit("meeting-changed", &meeting.id);
@@ -346,23 +434,22 @@ async fn process(state: &AppState, job: &Job, app: &tauri::AppHandle) -> Result<
                 }
             }
             let current = state.store.load(&meeting.id)?;
-            let analysis = if current.transcript.is_empty() && current.visuals.is_empty() {
-                AnalysisResult {
-                    generated_at: chrono::Utc::now().to_rfc3339(),
-                    ..Default::default()
-                }
-            } else {
-                state.ai.analyze(state, &current, false).await?
-            };
-            state.store.archive_analysis(&meeting.id, &analysis)?;
             state.store.update(&meeting.id, |m| {
-                m.analysis = Some(analysis);
                 for t in &mut m.transcript {
                     t.provisional = false;
                 }
-                m.status = "complete".into();
+                if current.transcript.is_empty() && current.visuals.is_empty() {
+                    m.analysis = Some(AnalysisResult {
+                        generated_at: chrono::Utc::now().to_rfc3339(),
+                        ..Default::default()
+                    });
+                    m.status = "complete".into();
+                }
                 Ok(())
             })?;
+            if !current.transcript.is_empty() || !current.visuals.is_empty() {
+                crate::analyses::start_automatic(&state.store, &meeting.id)?;
+            }
         }
         _ => anyhow::bail!("Unknown processing job"),
     }
@@ -525,12 +612,28 @@ where
     });
     let mut sections: std::collections::VecDeque<_> = groups
         .enumerate()
-        .map(|(index, group)| (format!("{index:06}"), group))
+        .map(|(index, group)| {
+            (
+                format!(
+                    "{index:06}{}",
+                    meeting
+                        .processing_run_id
+                        .as_ref()
+                        .map(|id| format!("-{id}"))
+                        .unwrap_or_default()
+                ),
+                group,
+            )
+        })
         .collect();
     while let Some((section_id, group)) = sections.pop_front() {
+        crate::analyses::check_processing(store, meeting)?;
         let start_ms = group.first().unwrap().start_ms;
         let end_ms = group.last().unwrap().end_ms;
-        let identity = serde_json::json!({"selection":final_config.config.transcription,"language":meeting.config.language,"segments":group});
+        let mut identity = serde_json::json!({"selection":final_config.config.transcription,"language":meeting.config.language,"segments":group});
+        if let Some(run_id) = &meeting.processing_run_id {
+            identity["runId"] = run_id.clone().into();
+        }
         let cached_path = folder.join(format!("refinement-{section_id}.json"));
         let cached: Option<serde_json::Value> = read_json(&cached_path).ok();
         let cached = cached.filter(|c| c["identity"] == identity);
@@ -581,6 +684,7 @@ where
                 transcript
             };
         let mut applied = false;
+        crate::analyses::check_processing(store, meeting)?;
         store.update(&meeting.id, |m| {
             // A correction made during inference also protects its underlying source audio.
             if !m
@@ -595,6 +699,12 @@ where
                     analysis.provisional = true;
                 }
                 applied = true;
+                if let Some(run) = crate::analyses::active_mut(m) {
+                    run.completed = run
+                        .completed
+                        .saturating_add(group.len() as u32)
+                        .min(run.total);
+                }
             }
             Ok(())
         })?;
@@ -604,5 +714,9 @@ where
             sections.push_front((section_id, group));
         }
     }
+    store.update(&meeting.id, |m| {
+        m.transcript_complete = true;
+        Ok(())
+    })?;
     Ok(())
 }

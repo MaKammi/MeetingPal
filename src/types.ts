@@ -45,6 +45,7 @@ export interface EvidenceItem {
   dueDate?: string | null;
 }
 export interface AnalysisResult {
+  sections?: ReportSection[];
   summary: EvidenceItem[];
   topics: EvidenceItem[];
   decisions: EvidenceItem[];
@@ -81,6 +82,11 @@ export interface MeetingSummary {
   offline: boolean;
 }
 export interface Meeting {
+  transcriptComplete?: boolean;
+  runs?: AnalysisRun[];
+  selectedRunId?: string | null;
+  processingRunId?: string | null;
+  recordingConfig?: MeetingConfig | null;
   id: string;
   createdAt: string;
   updatedAt: string;
@@ -100,6 +106,59 @@ export interface Meeting {
   tokens: number;
   videoFiles: string[];
   playbackFile: string | null;
+}
+export type SectionKind = "paragraphs" | "bullets" | "tasks";
+export interface SectionSpec {
+  id: string;
+  title: string;
+  titleEn?: string;
+  kind: SectionKind;
+}
+export interface ReportSection extends SectionSpec {
+  items: EvidenceItem[];
+}
+export interface ReportTemplate {
+  id: string;
+  version: number;
+  builtin: boolean;
+  name: string;
+  nameEn?: string;
+  description: string;
+  descriptionEn?: string;
+  instructions: string;
+  style: string;
+  sections: SectionSpec[];
+  inputs: { key: string; label: string; defaultValue: string }[];
+}
+export interface RunOptions {
+  templateId: string;
+  language: string;
+  detail: "brief" | "standard" | "detailed";
+  analysis: ModelSelection;
+  transcription: ModelSelection | null;
+  videoMode: "reuse" | "none" | "frames" | "native";
+  vision: ModelSelection;
+  maxRequests: number;
+  inputs: Record<string, string>;
+}
+export interface AnalysisRun {
+  automatic?: boolean;
+  transcriptComplete?: boolean;
+  id: string;
+  createdAt: string;
+  completedAt: string | null;
+  state: string;
+  stage: string;
+  completed: number;
+  total: number;
+  error: string | null;
+  options: RunOptions;
+  template: ReportTemplate;
+  transcript: TranscriptSegment[];
+  visuals: Meeting["visuals"];
+  result: AnalysisResult | null;
+  cloudRequests: number;
+  tokens: number;
 }
 export interface ModelSpec {
   id: string;
@@ -202,18 +261,27 @@ export function editableConfig(saved: MeetingConfig): MeetingConfig {
   const config = structuredClone(saved);
   if (config.offline) {
     const local = defaultConfig();
-    if (config.transcription.provider !== "local") config.transcription = local.transcription;
+    if (config.transcription.provider !== "local")
+      config.transcription = local.transcription;
     if (config.analysis.provider !== "local") config.analysis = local.analysis;
     if (config.vision.provider !== "local") config.vision = local.vision;
-    if (config.finalTranscription && config.finalTranscription.provider !== "local") config.finalTranscription = null;
-    if (config.videoAnalysis === "native") config.videoAnalysis = config.video.kind === "none" ? "none" : "frames";
+    if (
+      config.finalTranscription &&
+      config.finalTranscription.provider !== "local"
+    )
+      config.finalTranscription = null;
+    if (config.videoAnalysis === "native")
+      config.videoAnalysis = config.video.kind === "none" ? "none" : "frames";
   }
   return withSelectedProviders(config);
 }
 
 export function disclosure(config: MeetingConfig) {
-  const transmissions: { task: string; provider: Provider; data: "audio" | "transcript" | "images" | "video + audio" }[] =
-    [];
+  const transmissions: {
+    task: string;
+    provider: Provider;
+    data: "audio" | "transcript" | "images" | "video + audio";
+  }[] = [];
   if (config.transcription.provider !== "local")
     transmissions.push({
       task: "transcription",

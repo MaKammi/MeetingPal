@@ -514,6 +514,10 @@ pub fn edit_transcript(
         .store
         .update(&id, |m| {
             anyhow::ensure!(text.len() <= 10000, "Transcript edit is too long");
+            anyhow::ensure!(
+                m.processing_run_id.is_none(),
+                "Wait for analysis to finish before editing the transcript."
+            );
             let segment = m
                 .transcript
                 .iter_mut()
@@ -539,20 +543,12 @@ pub async fn analyze_again(
 ) -> Response<Meeting> {
     let _work = state.updates.working()?;
     let current = state.store.load(&id).map_err(message)?;
-    let result = crate::providers::AnalysisProvider::analyze(&state.ai, &state, &current, false)
-        .await
-        .map_err(message)?;
-    state
-        .store
-        .archive_analysis(&id, &result)
-        .map_err(message)?;
-    let m = state
-        .store
-        .update(&id, |m| {
-            m.analysis = Some(result);
-            Ok(())
-        })
-        .map_err(message)?;
+    let m = crate::analyses::start(
+        &state.store,
+        &id,
+        crate::analyses::RunOptions::from_meeting(&current),
+    )
+    .map_err(message)?;
     changed(&app, &id);
     Ok(m)
 }
@@ -565,6 +561,10 @@ pub async fn ask_meeting(
 ) -> Response<Meeting> {
     let _work = state.updates.working()?;
     let current = state.store.load(&id).map_err(message)?;
+    if current.processing_run_id.is_some() {
+        return Err("Wait for analysis to finish before asking a question.".into());
+    }
+    let current = crate::analyses::projected(current, None).map_err(message)?;
     let answer = state
         .ai
         .answer(&state, &current, &question)
@@ -594,6 +594,12 @@ pub fn retry_processing(
     let _work = state.updates.working()?;
     if max_requests == 0 || max_requests > 100000 {
         return Err("Invalid request budget".into());
+    }
+    let current = state.store.load(&id).map_err(message)?;
+    if let Some(run) = current.runs.last().filter(|r| r.state == "failed") {
+        crate::analyses::resume(&state.store, &id, &run.id, max_requests).map_err(message)?;
+        changed(&app, &id);
+        return Ok(());
     }
     state
         .store
@@ -689,12 +695,101 @@ pub fn export_meeting(
     id: String,
     path: String,
     format: String,
+    run_id: Option<String>,
+    include_sources: Option<bool>,
 ) -> Response<()> {
     let _work = state.updates.working()?;
     let path = PathBuf::from(path);
     if !path.is_absolute() {
         return Err("Choose an absolute export path".into());
     }
-    let meeting = state.store.load(&id).map_err(message)?;
-    crate::exports::export(&meeting, &path, &format).map_err(message)
+    let meeting =
+        crate::analyses::projected(state.store.load(&id).map_err(message)?, run_id.as_deref())
+            .map_err(message)?;
+    crate::exports::export_options(&meeting, &path, &format, include_sources.unwrap_or(true))
+        .map_err(message)
+}
+
+#[tauri::command]
+pub fn start_analysis(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    id: String,
+    options: crate::analyses::RunOptions,
+) -> Response<Meeting> {
+    let _work = state.updates.working()?;
+    let m = crate::analyses::start(&state.store, &id, options).map_err(message)?;
+    changed(&app, &id);
+    Ok(m)
+}
+#[tauri::command]
+pub fn select_analysis(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    id: String,
+    run_id: String,
+) -> Response<Meeting> {
+    let m = crate::analyses::select(&state.store, &id, &run_id).map_err(message)?;
+    changed(&app, &id);
+    Ok(m)
+}
+#[tauri::command]
+pub fn resume_analysis(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    id: String,
+    run_id: String,
+    max_requests: u32,
+) -> Response<Meeting> {
+    let _work = state.updates.working()?;
+    let m = crate::analyses::resume(&state.store, &id, &run_id, max_requests).map_err(message)?;
+    changed(&app, &id);
+    Ok(m)
+}
+#[tauri::command]
+pub fn cancel_analysis(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    id: String,
+    run_id: String,
+) -> Response<Meeting> {
+    let m = crate::analyses::cancel(&state.store, &id, &run_id).map_err(message)?;
+    changed(&app, &id);
+    Ok(m)
+}
+#[tauri::command]
+pub fn list_templates(
+    state: State<'_, Arc<AppState>>,
+) -> Response<Vec<crate::templates::ReportTemplate>> {
+    crate::templates::list(&state.store).map_err(message)
+}
+#[tauri::command]
+pub fn save_template(
+    state: State<'_, Arc<AppState>>,
+    template: crate::templates::ReportTemplate,
+) -> Response<crate::templates::ReportTemplate> {
+    crate::templates::save(&state.store, template).map_err(message)
+}
+#[tauri::command]
+pub fn delete_template(state: State<'_, Arc<AppState>>, id: String) -> Response<()> {
+    crate::templates::delete(&state.store, &id).map_err(message)
+}
+#[tauri::command]
+pub fn import_template(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+) -> Response<crate::templates::ReportTemplate> {
+    crate::templates::import(&state.store, std::path::Path::new(&path)).map_err(message)
+}
+#[tauri::command]
+pub fn export_template(state: State<'_, Arc<AppState>>, id: String, path: String) -> Response<()> {
+    let path = std::path::Path::new(&path);
+    if !path.is_absolute() {
+        return Err("Choose an absolute export path".into());
+    }
+    crate::templates::write(
+        path,
+        &crate::templates::get(&state.store, &id).map_err(message)?,
+    )
+    .map_err(message)
 }

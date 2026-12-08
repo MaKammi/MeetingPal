@@ -272,6 +272,8 @@ pub struct EvidenceItem {
 #[serde(rename_all = "camelCase")]
 pub struct AnalysisResult {
     #[serde(default)]
+    pub sections: Vec<ReportSection>,
+    #[serde(default)]
     pub summary: Vec<EvidenceItem>,
     #[serde(default)]
     pub topics: Vec<EvidenceItem>,
@@ -295,6 +297,7 @@ impl AnalysisResult {
             .chain(&self.decisions)
             .chain(&self.tasks)
             .chain(&self.questions)
+            .chain(self.sections.iter().flat_map(|s| &s.items))
         {
             anyhow::ensure!(
                 !item.sources.is_empty(),
@@ -307,6 +310,14 @@ impl AnalysisResult {
         }
         Ok(())
     }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportSection {
+    pub id: String,
+    pub title: String,
+    pub kind: crate::templates::SectionKind,
+    pub items: Vec<EvidenceItem>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -332,6 +343,16 @@ pub struct Answer {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Meeting {
+    #[serde(default)]
+    pub transcript_complete: bool,
+    #[serde(default)]
+    pub runs: Vec<crate::analyses::AnalysisRun>,
+    #[serde(default)]
+    pub selected_run_id: Option<String>,
+    #[serde(default)]
+    pub processing_run_id: Option<String>,
+    #[serde(default)]
+    pub recording_config: Option<MeetingConfig>,
     pub id: String,
     pub created_at: String,
     pub updated_at: String,
@@ -356,6 +377,11 @@ impl Meeting {
     pub fn new(config: MeetingConfig) -> Self {
         let now = chrono::Utc::now().to_rfc3339();
         Self {
+            runs: Vec::new(),
+            transcript_complete: false,
+            selected_run_id: None,
+            processing_run_id: None,
+            recording_config: None,
             id: uuid::Uuid::new_v4().to_string(),
             created_at: now.clone(),
             updated_at: now,
@@ -407,7 +433,7 @@ impl From<&Meeting> for MeetingSummary {
             status: m.status.clone(),
             tags: m.tags.clone(),
             mode: m.config.mode.clone(),
-            offline: m.config.offline,
+            offline: m.config.offline && m.cloud_requests == 0,
         }
     }
 }

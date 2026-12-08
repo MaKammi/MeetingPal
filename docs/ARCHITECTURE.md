@@ -1,5 +1,19 @@
 # Architektur
 
+## Auswertungsdurchläufe und Vorlagen (ab 0.2.0)
+
+`analyses.rs` verwaltet eigenständige Durchläufe in `Meeting.runs`. Ein Durchlauf hält die ausgewählten Modelle, Ausgabeparameter, eine vollständige Vorlagenkopie, den verwendeten Transkript-/Bildbeschreibungsstand, Ergebnis, Status und Cloud-Verbrauch. `selectedRunId` bestimmt die angezeigte und exportierte Version; `processingRunId` kennzeichnet die aktuell ausgeführte Arbeit. `recordingConfig` erhält das ursprüngliche Aufnahmeprofil. Alte vollständige Ergebnisse werden als `legacy`-Snapshot übernommen; historische Verbrauchszahlen werden dabei nicht erfunden.
+
+Ein neuer `report`-Auftrag ersetzt pausierte Altaufträge und besitzt eine eigene Kennung. Start und Zustand werden vor der Einreihung gespeichert; der Bibliotheksstart repariert unterbrochene Übergänge zwischen JSON und Auftragsdatenbank. Abgeschlossene Aufträge sind idempotent. Abbrechen verhindert weitere Aufrufe und die Übernahme eines nachlaufenden Ergebnisses. Fortsetzen behält Durchlaufkennung und Zwischenergebnisse. Modell- oder Vorlagenwechsel erfolgt über einen neuen Durchlauf.
+
+Auch die automatische Schlussauswertung nach Aufnahme oder Import verwendet einen `report`-Durchlauf mit der Vorlage Ergebnisprotokoll. Die Übergabe aus dem Finalisierungsauftrag ist idempotent. Sein Anfragelimit entspricht dem verbleibenden Budget der Aufnahme; ein ausdrücklich neu gestarteter Durchlauf erhält sein eigenes Budget. Frühere Cloud-Übertragungen bleiben in der Kennzeichnung des Meetings sichtbar, auch wenn eine spätere Auswertung lokal erfolgt.
+
+`providers/reports.rs` extrahiert quellenbasierte Ergebnisse in dynamisch definierten Abschnitten und führt sie anschließend hierarchisch zusammen. Eingaben bleiben begrenzt; Kapazitätsfehler teilen betroffene Gruppen weiter. Content-Hashes enthalten Systemprompt, Modell, Vorlagenversion und Eingabetext, zusätzlich trennt der Durchlaufpfad die Caches. Eine neue Auswertung verwendet daher keine Ergebnisse eines vorherigen Durchlaufs. Auch eine nach Kapazitätsfehlern geteilte Schlussfassung muss erneut erfolgreich zusammengeführt werden.
+
+Erneute ASR verwendet eigene Segment-/Cachekennungen. Manuelle Korrekturen schützen ihre Audiointervalle. `transcriptComplete` unterscheidet einen fertigen Transkriptstand von einer abgebrochenen Verarbeitung; bewusst verwendete Teiltranskripte werden angezeigt. Die Ausgabesprache eines Protokolls verändert nicht die Gesprächssprache für ASR. Vorhandene Bildbeschreibungen können pro Auswertung ausgeblendet werden, ohne sie zu löschen.
+
+`templates.rs` lädt fünf mitgelieferte Vorlagen aus `resources/report-templates.json` und eigene Markdown-Dateien aus `templates/`. Metadaten stehen als JSON zwischen `---`-Zeilen, die Arbeitsanweisungen folgen als Markdown-Text. Vorlagen enthalten nur Anweisungen und strukturierte Felder; keine ausführbaren Werkzeuge. Speichern validiert Umfang, Abschnittskennungen und Versionskonflikte und ersetzt die Datei atomar. Ein Import erstellt eine neue Kennung. Ergebnisquellen werden gegen die jeweilige Eingabe validiert. Exporte verwenden den ausgewählten Quellenstand und übernehmen die dynamischen Abschnitte.
+
 Die Bibliothek besitzt eine prozessübergreifende Dateisperre. Eine zweite App-Instanz kann dieselbe Bibliothek nicht gleichzeitig öffnen und laufende Aufträge irrtümlich als Wiederherstellungsfälle übernehmen. Medienlöschung entfernt auch importierte Originalformate; Transkript, Notizen und Auswertung bleiben bei dieser Option erhalten.
 
 ```mermaid

@@ -1,0 +1,156 @@
+[
+  {
+    "id": "brief",
+    "version": 1,
+    "builtin": true,
+    "name": "Kurzprotokoll",
+    "nameEn": "Brief minutes",
+    "description": "Die wichtigsten Punkte und nächsten Schritte.",
+    "descriptionEn": "Key points and next steps.",
+    "instructions": "Write a compact meeting record. Prioritize the most important outcomes. Merge repetitions. Keep the complete report short enough to read in one minute.",
+    "style": "Clear, concise, factual.",
+    "inputs": [],
+    "sections": [
+      {
+        "id": "summary",
+        "title": "Auf einen Blick",
+        "titleEn": "At a glance",
+        "kind": "paragraphs"
+      },
+      {
+        "id": "next",
+        "title": "Nächste Schritte",
+        "titleEn": "Next steps",
+        "kind": "tasks"
+      }
+    ]
+  },
+  {
+    "id": "minutes",
+    "version": 1,
+    "builtin": true,
+    "name": "Ergebnisprotokoll",
+    "nameEn": "Outcome minutes",
+    "description": "Ergebnisse, Entscheidungen, Aufgaben und offene Fragen.",
+    "descriptionEn": "Outcomes, decisions, tasks and open questions.",
+    "instructions": "Create outcome-focused meeting minutes. Group related discussion into coherent outcomes. Distinguish decisions from proposals. Keep unresolved issues explicit. Include only explicitly assigned owners and deadlines.",
+    "style": "Structured and factual.",
+    "inputs": [],
+    "sections": [
+      {
+        "id": "summary",
+        "title": "Zusammenfassung",
+        "titleEn": "Summary",
+        "kind": "paragraphs"
+      },
+      {
+        "id": "decisions",
+        "title": "Entscheidungen",
+        "titleEn": "Decisions",
+        "kind": "bullets"
+      },
+      {
+        "id": "tasks",
+        "title": "Aufgaben",
+        "titleEn": "Tasks",
+        "kind": "tasks"
+      },
+      {
+        "id": "questions",
+        "title": "Offene Fragen",
+        "titleEn": "Open questions",
+        "kind": "bullets"
+      }
+    ]
+  },
+  {
+    "id": "chronological",
+    "version": 1,
+    "builtin": true,
+    "name": "Verlaufsprotokoll",
+    "nameEn": "Discussion minutes",
+    "description": "Diskussion und Ergebnisse im zeitlichen Verlauf.",
+    "descriptionEn": "Discussion and outcomes in chronological order.",
+    "instructions": "Describe the progression of the discussion chronologically. Preserve differing viewpoints and how outcomes developed. Do not invent speakers or consensus. Use the timestamps of the evidence to order the report.",
+    "style": "Readable narrative with concise paragraphs.",
+    "inputs": [],
+    "sections": [
+      {
+        "id": "discussion",
+        "title": "Gesprächsverlauf",
+        "titleEn": "Discussion",
+        "kind": "paragraphs"
+      },
+      {
+        "id": "outcomes",
+        "title": "Ergebnisse",
+        "titleEn": "Outcomes",
+        "kind": "bullets"
+      },
+      {
+        "id": "next",
+        "title": "Nächste Schritte",
+        "titleEn": "Next steps",
+        "kind": "tasks"
+      }
+    ]
+  },
+  {
+    "id": "actions",
+    "version": 1,
+    "builtin": true,
+    "name": "Aufgabenliste",
+    "nameEn": "Action items",
+    "description": "Aufgaben, Verantwortliche und vereinbarte Termine.",
+    "descriptionEn": "Tasks, owners and agreed deadlines.",
+    "instructions": "Extract actionable commitments. Merge duplicate tasks without losing distinct actions. Include owners and deadlines only when explicitly stated. Keep unassigned work and unresolved dependencies visible. Empty lists are correct when no tasks were agreed.",
+    "style": "Action-oriented and precise.",
+    "inputs": [],
+    "sections": [
+      {
+        "id": "tasks",
+        "title": "Aufgaben",
+        "titleEn": "Tasks",
+        "kind": "tasks"
+      },
+      {
+        "id": "dependencies",
+        "title": "Offene Abhängigkeiten",
+        "titleEn": "Open dependencies",
+        "kind": "bullets"
+      }
+    ]
+  },
+  {
+    "id": "decisions",
+    "version": 1,
+    "builtin": true,
+    "name": "Entscheidungsprotokoll",
+    "nameEn": "Decision log",
+    "description": "Beschlüsse, Begründungen und besprochene Alternativen.",
+    "descriptionEn": "Decisions, rationale and discussed alternatives.",
+    "instructions": "Record decisions that were actually made, their stated rationale and alternatives that were discussed. Distinguish pending decisions and proposals. Never turn a suggestion into an agreed decision.",
+    "style": "Concise and precise.",
+    "inputs": [],
+    "sections": [
+      {
+        "id": "decisions",
+        "title": "Beschlüsse und Begründungen",
+        "titleEn": "Decisions and rationale",
+        "kind": "paragraphs"
+      },
+      {
+        "id": "alternatives",
+        "title": "Besprochene Alternativen",
+        "titleEn": "Discussed alternatives",
+        "kind": "bullets"
+      },
+      {
+        "id": "pending",
+        "title": "Ausstehende Entscheidungen",
+        "titleEn": "Pending decisions",
+        "kind": "bullets"
+      }
+    ]
+  }
+]

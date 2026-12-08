@@ -1,4 +1,5 @@
 mod acceptance;
+pub mod analyses;
 pub mod capture;
 #[cfg(target_os = "linux")]
 mod capture_linux;
@@ -18,6 +19,7 @@ pub mod models;
 pub mod providers;
 pub mod secrets;
 pub mod storage;
+pub mod templates;
 mod transcription;
 pub mod updates;
 use std::sync::Arc;
@@ -230,6 +232,15 @@ pub fn entry() -> anyhow::Result<()> {
             commands::update_notes,
             commands::edit_transcript,
             commands::analyze_again,
+            commands::start_analysis,
+            commands::select_analysis,
+            commands::resume_analysis,
+            commands::cancel_analysis,
+            commands::list_templates,
+            commands::save_template,
+            commands::delete_template,
+            commands::import_template,
+            commands::export_template,
             commands::ask_meeting,
             commands::retry_processing,
             commands::import_media,

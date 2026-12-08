@@ -134,6 +134,12 @@ Der Release-Commit `565c19a` bestand lokal 38 Rust-Tests, 11 Frontend-Tests und 
 
 Das [öffentliche Release 0.1.6](https://github.com/MaKammi/MeetingPal/releases/tag/v0.1.6) enthält 15 Dateien und einen Updatefeed für sechs Plattformziele. Alle 14 Einträge in `SHA256SUMS` stimmen mit den von GitHub veröffentlichten Dateiprüfsummen überein. Der echte Windows-Updater lud für eine simulierte ältere Installation 104.458.888 Byte ohne GitHub-Anmeldung herunter und bestätigte die Signatur für 0.1.6; für die aktuelle Version meldete er kein weiteres Update. Der Prüflauf führte den Installer nicht aus.
 
+## Prüfungen für 0.2.0 (8. Dezember 2026)
+
+Lokal bestanden 50 Rust-Tests, 11 Frontend-Tests und 22 Browser-Tests. Die neuen Browserfälle prüfen fehlgeschlagene Erstauswertungen, Modellwechsel für Text/Audio/Video, Fortsetzen und Abbrechen, Ergebniswahl und Export sowie eigene Vorlagen mit Eingabefeldern. Vorlagen lassen sich in deutscher und englischer Oberfläche erstellen und auf ein vorhandenes Meeting anwenden; die vorherige Auswertung bleibt sichtbar. Die automatisierten Barrierefreiheitsprüfungen der neuen Dialoge und Ansichten bestanden in beiden Sprachen. Die native Medienpipeline und die Messskript-Tests bestanden ebenfalls.
+
+Ein echter Modelltest mit synthetischem Gespräch erzeugte zunächst automatisch ein lokales Ergebnisprotokoll mit `qwen-text`, anschließend eine neue Auswertung mit `gemini-4-neon` und einer eigenen Vorlage. Beide Ergebnisse blieben auswählbar, manuelle Transkriptkorrekturen unverändert und alle fünf Exportformate gültig. Der lokale Durchlauf benötigte keine Cloud-Anfragen; der zweite Durchlauf benötigte zwei Anfragen und 2.431 Token. Die Testbibliothek wurde getrennt von der persönlichen Bibliothek angelegt.
+
 ## Lokal nachgewiesen (18. November 2026)
 
 - Windows: Frontend-Build, Unit-Tests und Browser-Interaktion erfolgreich.
