@@ -148,7 +148,17 @@ Die Veröffentlichung 0.2.0 und ihr Windows-Updater waren erfolgreich; alle 14 P
 
 Lokal bestanden 53 Rust-Tests, 11 Frontend-Tests und 22 Browser-Tests. Die neuen Regressionstests prüfen, dass Kurz-, Ergebnis- und Verlaufsprotokolle Inhalte enthalten müssen, während reine Aufgaben-/Entscheidungslisten und eigene Vorlagen leer bleiben dürfen. Die lokale JSON-Grammatik erzwingt die erforderliche Zusammenfassung; dieselbe Prüfung gilt für Cloud-Antworten und gespeicherte Teilergebnisse. Leere ältere Cache-Ergebnisse werden neu erzeugt.
 
-Der opt-in Test mit echten lokalen Modellen wurde um die automatische Auswertung des öffentlichen Sprachbeispiels mit der neuen Protokollpipeline erweitert.
+Der opt-in Test mit echten lokalen Modellen wurde um die automatische Auswertung des öffentlichen Sprachbeispiels mit der neuen Protokollpipeline erweitert. Der vollständige Durchlauf mit Whisper und Qwen bestand in 97,37 Sekunden: Transkription, bestehende Analyse, neuer automatischer Bericht, Meeting-Frage und Erhalt manueller Korrekturen. Er benötigte keine Cloud-Anfragen.
+
+Die [GitHub-Codeprüfung](https://github.com/MaKammi/MeetingPal/actions/runs/48102872451) für den Release-Commit `61fc76b` bestand ebenfalls. Ein erster Lauf wurde wegen anhaltender Download-Zeitüberschreitungen des Ubuntu-Paketservers während der Einrichtung abgebrochen; der zweite Lauf bestand vollständig.
+
+Im [Paketlauf](https://github.com/MaKammi/MeetingPal/actions/runs/48102873303) bestanden die nativen Tests und die Medienpipeline mit den gebündelten Codecs auf Windows x64, macOS Intel, macOS Apple Silicon und Linux x64. Alle vier Plattformpakete wurden erfolgreich gebaut. Wiederholungen betrafen fehlende GitHub-Runner-Kapazität für Apple Silicon und langsame Ubuntu-Paketdownloads; dabei wurden erfolgreiche Plattformbuilds beibehalten.
+
+Das [öffentliche Release 0.2.1](https://github.com/MaKammi/MeetingPal/releases/tag/v0.2.1) enthält 15 Dateien. Alle 14 Einträge in `SHA256SUMS` stimmen mit den veröffentlichten Dateiprüfsummen überein; die heruntergeladenen Metadaten und alle sechs Updateziele wurden geprüft. Der echte Windows-Updater lud anonym 104.613.238 Byte herunter und bestätigte Signatur und Version 0.2.1. Die aktuelle Version meldete keinen Updatebedarf. Der Test führte keinen Installer aus.
+
+Die [Abnahme der installierten Pakete](https://github.com/MaKammi/MeetingPal/actions/runs/48118146741) bestand in allen sechs Konfigurationen: Windows mit normalen und direkten Netzwerkeinstellungen, macOS Intel und Apple Silicon sowie Ubuntu DEB und AppImage. Alle sechs Berichte bestätigen Version 0.2.1, einen abgeschlossenen Auswertungsdurchlauf und null Cloud-Anfragen. Geprüft wurden Programmstart, Import, Wiedergabeaufbereitung, echte lokale Transkription und Protokollauswertung, PDF-Export sowie das Netzwerkverhalten im Offline-Betrieb. Der AppImage-Job wurde nach langsamen Ubuntu-Paketdownloads auf einem neuen Runner wiederholt; der Anwendungstest blieb unverändert. Damit besteht der zuvor unter Linux und macOS fehlgeschlagene Fall mit demselben öffentlichen Sprachbeispiel.
+
+Auch die [Orca-Abnahme](https://github.com/MaKammi/MeetingPal/actions/runs/48118146878) bestand: Bibliothek, Suche und Aufnahmedialog wurden im installierten Linux-Paket auf Deutsch und Englisch geprüft.
 
 ## Lokal nachgewiesen (18. November 2026)
 
