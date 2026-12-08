@@ -128,6 +128,12 @@ Der öffentliche Updatefeed enthielt sechs Plattformziele. Die SHA-256-Prüfsumm
 
 Orca bestätigte im installierten Ubuntu-Paket Fokus, Beschriftungen und Dialogwechsel auf Deutsch und Englisch. [Orca-Abnahme](https://github.com/MaKammi/MeetingPal/actions/runs/45433780418)
 
+## Prüfungen für 0.1.6 (8. Dezember 2026)
+
+Der Release-Commit `565c19a` bestand lokal 38 Rust-Tests, 11 Frontend-Tests und 18 Browser-Tests. Die [GitHub-Prüfungen](https://github.com/MaKammi/MeetingPal/actions/runs/48046940762) bestanden ebenfalls. Der [Paketlauf](https://github.com/MaKammi/MeetingPal/actions/runs/48046941472) prüfte die nativen Tests und die Medienpipeline mit den gebündelten Codecs auf Windows x64, macOS Intel, macOS Apple Silicon und Linux x64; alle vier Builds und die Veröffentlichung waren erfolgreich.
+
+Das [öffentliche Release 0.1.6](https://github.com/MaKammi/MeetingPal/releases/tag/v0.1.6) enthält 15 Dateien und einen Updatefeed für sechs Plattformziele. Alle 14 Einträge in `SHA256SUMS` stimmen mit den von GitHub veröffentlichten Dateiprüfsummen überein. Der echte Windows-Updater lud für eine simulierte ältere Installation 104.458.888 Byte ohne GitHub-Anmeldung herunter und bestätigte die Signatur für 0.1.6; für die aktuelle Version meldete er kein weiteres Update. Der Prüflauf führte den Installer nicht aus.
+
 ## Lokal nachgewiesen (18. November 2026)
 
 - Windows: Frontend-Build, Unit-Tests und Browser-Interaktion erfolgreich.
