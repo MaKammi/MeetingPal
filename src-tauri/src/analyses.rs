@@ -441,6 +441,14 @@ pub fn select(store: &Store, id: &str, run_id: &str) -> Result<Meeting> {
         Ok(())
     })
 }
+/// Questions use the selected evidence snapshot and the meeting's current model.
+/// Selecting an older result must not re-enable a previously used cloud model.
+pub fn question_context(m: Meeting) -> Result<Meeting> {
+    let analysis = m.config.analysis.clone();
+    let mut view = projected(m, None)?;
+    view.config.analysis = analysis;
+    Ok(view)
+}
 pub fn projected(mut m: Meeting, run_id: Option<&str>) -> Result<Meeting> {
     let run_id = run_id.or(m.selected_run_id.as_deref());
     if let Some(id) = run_id {

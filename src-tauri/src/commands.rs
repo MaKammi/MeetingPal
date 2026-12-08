@@ -564,7 +564,7 @@ pub async fn ask_meeting(
     if current.processing_run_id.is_some() {
         return Err("Wait for analysis to finish before asking a question.".into());
     }
-    let current = crate::analyses::projected(current, None).map_err(message)?;
+    let current = crate::analyses::question_context(current).map_err(message)?;
     let answer = state
         .ai
         .answer(&state, &current, &question)

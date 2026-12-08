@@ -145,6 +145,35 @@ fn old_result_keeps_its_sources_after_a_new_transcript() {
 }
 
 #[test]
+fn questions_keep_the_current_model_when_viewing_older_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().into()).unwrap();
+    let original = fixture(&store);
+    let mut m = store.load(&original.id).unwrap();
+    m.transcript[0].text = "New transcript".into();
+    m.config.analysis = ModelSelection {
+        provider: Provider::Gemini,
+        model: "gemini-4-neon".into(),
+    };
+    m.config.offline = false;
+    let question = question_context(m.clone()).unwrap();
+    assert_eq!(question.config.analysis.provider, Provider::Gemini);
+    assert!(!question.config.offline);
+    assert_eq!(question.transcript[0].text, "Original corrected text");
+    assert_eq!(
+        projected(m.clone(), None).unwrap().config.analysis.provider,
+        Provider::Local
+    );
+    m.runs[0].options.analysis = m.config.analysis.clone();
+    m.config.analysis = MeetingConfig::default().analysis;
+    m.config.offline = true;
+    let question = question_context(m).unwrap();
+    assert_eq!(question.config.analysis.provider, Provider::Local);
+    assert!(question.config.offline);
+    assert_eq!(question.transcript[0].text, "Original corrected text");
+}
+
+#[test]
 fn migration_preserves_results_marked_for_review_but_does_not_snapshot_live_updates() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().into()).unwrap();
