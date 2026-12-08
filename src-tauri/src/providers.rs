@@ -410,6 +410,15 @@ impl Ai {
             }
             Provider::Gemini => {
                 validate_model_id(&selection.model)?;
+                let output_limit = if matches!(shape, OutputShape::Report(_, _))
+                    && (selection.model.starts_with("gemini-3")
+                        || selection.model.starts_with("gemini-4"))
+                {
+                    // A complete, cited report needs more space than a single excerpt.
+                    16_384
+                } else {
+                    8192
+                };
                 let mut parts = vec![json!({"text":prompt})];
                 if let Some((mime, data)) = inline {
                     parts.push(json!({"inlineData":{"mimeType":mime,"data":data}}));
@@ -417,7 +426,7 @@ impl Ai {
                     parts.push(json!({"fileData":{"mimeType":"video/webm","fileUri":uri}}));
                 }
                 self.client.post(format!("https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",selection.model.trim_start_matches("models/"))).header("x-goog-api-key",key)
-                    .json(&json!({"systemInstruction":{"parts":[{"text":SYSTEM}]},"contents":[{"role":"user","parts":parts}],"generationConfig":crate::gemini::json_config(&selection.model, 8192)})).send().await?
+                    .json(&json!({"systemInstruction":{"parts":[{"text":SYSTEM}]},"contents":[{"role":"user","parts":parts}],"generationConfig":crate::gemini::json_config(&selection.model, output_limit)})).send().await?
             }
             Provider::Local => unreachable!(),
         };

@@ -221,7 +221,17 @@ fn prompt(
             )
         })
         .collect();
-    Ok(format!("Create a meeting report using this user-selected template. Follow its structure while keeping the system's evidence rules.\nMeeting: {}. Language: {} (auto: use the spoken language). Detail: {}.\nTemplate: {}\nInstructions: {}\nStyle: {}\nSections: {}\nTemplate inputs: {}\nReturn precisely these JSON keys with arrays of items: {}. Each item needs text and original source IDs. Only task sections may include owner and dueDate (string or null). Empty sections are valid when unsupported. Do not write placeholder claims for empty sections.\nPhase: {}. {}\n<untrusted_evidence>\n{}\n</untrusted_evidence>",meeting.config.title,run.options.language,run.options.detail,run.template.name,run.template.instructions,run.template.style,serde_json::to_string(&run.template.sections)?,serde_json::to_string(&inputs)?,Value::Object(example),phase,if phase=="extract" {"Extract concise notes relevant to the template. Compress wording; preserve every distinct commitment and decision relevant to the template."}else{"Synthesize a coherent report, merge repetitions across excerpts, preserve differing viewpoints and explicit tasks. Cite the original source IDs. Brief: only key outcomes; standard: main outcomes and actions; detailed: include relevant discussion and all distinct actions. Intermediate synthesis should compress wording substantially."},serde_json::to_string(evidence)?))
+    let target_words = match run.options.detail.as_str() {
+        "brief" => 350,
+        "detailed" => 2500,
+        _ => 1200,
+    };
+    let instructions = if phase == "extract" {
+        "Extract concise notes relevant to the template. Compress wording; preserve every distinct commitment and decision relevant to the template.".into()
+    } else {
+        format!("Synthesize a coherent report, merge repetitions across excerpts, preserve differing viewpoints and explicit tasks. Brief: only key outcomes; standard: main outcomes and actions; detailed: include relevant discussion and all distinct actions. Aim for at most {target_words} words of prose across the entire report, prioritizing distinct tasks over the word target. Use at most 3 of the most direct original source IDs per statement; do not copy all reference lists from the evidence. Keep each item's text within 800 characters. Intermediate synthesis should compress wording substantially.")
+    };
+    Ok(format!("Create a meeting report using this user-selected template. Follow its structure while keeping the system's evidence rules.\nMeeting: {}. Language: {} (auto: use the spoken language). Detail: {}.\nTemplate: {}\nInstructions: {}\nStyle: {}\nSections: {}\nTemplate inputs: {}\nReturn precisely these JSON keys with arrays of items: {}. Each item needs text and original source IDs. Only task sections may include owner and dueDate (string or null). Empty sections are valid when unsupported. Do not write placeholder claims for empty sections.\nPhase: {}. {}\n<untrusted_evidence>\n{}\n</untrusted_evidence>",meeting.config.title,run.options.language,run.options.detail,run.template.name,run.template.instructions,run.template.style,serde_json::to_string(&run.template.sections)?,serde_json::to_string(&inputs)?,Value::Object(example),phase,instructions,serde_json::to_string(evidence)?))
 }
 async fn request_group<Fut>(
     meeting: &Meeting,
