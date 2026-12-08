@@ -406,7 +406,7 @@ impl Ai {
                     parts.push(json!({"fileData":{"mimeType":"video/webm","fileUri":uri}}));
                 }
                 self.client.post(format!("https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",selection.model.trim_start_matches("models/"))).header("x-goog-api-key",key)
-                    .json(&json!({"systemInstruction":{"parts":[{"text":SYSTEM}]},"contents":[{"role":"user","parts":parts}],"generationConfig":{"responseMimeType":"application/json","maxOutputTokens":4096}})).send().await?
+                    .json(&json!({"systemInstruction":{"parts":[{"text":SYSTEM}]},"contents":[{"role":"user","parts":parts}],"generationConfig":crate::gemini::json_config(&selection.model, 8192)})).send().await?
             }
             Provider::Local => unreachable!(),
         };
@@ -423,16 +423,17 @@ impl Ai {
             m.tokens += tokens;
             Ok(())
         })?;
+        if selection.provider == Provider::Gemini {
+            let text = crate::gemini::response_text(crate::gemini::response_parts(&raw)?);
+            return shape.validate(parse_object(&text)?);
+        }
         let text = match selection.provider {
             Provider::Openai => raw["choices"][0]["message"]["content"].as_str(),
             Provider::Anthropic => raw["content"]
                 .as_array()
                 .and_then(|c| c.iter().find(|x| x["type"] == "text"))
                 .and_then(|c| c["text"].as_str()),
-            Provider::Gemini => raw["candidates"][0]["content"]["parts"]
-                .as_array()
-                .and_then(|p| p.iter().find_map(|v| v["text"].as_str())),
-            Provider::Local => None,
+            Provider::Local | Provider::Gemini => None,
         }
         .context("The provider returned no usable text. Check the model's capabilities.")?;
         shape.validate(parse_object(text)?)

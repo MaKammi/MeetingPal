@@ -1,5 +1,6 @@
 use crate::{
     domain::{MediaSegment, Meeting, Provider, TranscriptSegment},
+    gemini::{json_config, response_parts, response_text},
     providers::{checked, parse_object, reserve_cloud, validate_model_id},
     transcription::segments,
     AppState,
@@ -42,9 +43,11 @@ pub async fn transcribe(
         let utterance = json!({"type":"OBJECT","properties":{
             "text":{"type":"STRING"},"start":{"type":"NUMBER"},"end":{"type":"NUMBER"}
         },"required":["text","start","end"]});
-        json!({"responseMimeType":"application/json","responseSchema":{"type":"OBJECT",
+        let mut config = json_config(model, 8192);
+        config["responseSchema"] = json!({"type":"OBJECT",
             "properties":{"segments":{"type":"ARRAY","items":utterance}},"required":["segments"]
-        },"maxOutputTokens":8192})
+        });
+        config
     };
     let key = state.secrets.get(&Provider::Gemini)?;
     reserve_cloud(&state.store, &meeting.id, &Provider::Gemini)?;
@@ -63,23 +66,11 @@ pub async fn transcribe(
             Ok(())
         })?;
     }
-    let candidate = &raw["candidates"][0];
-    ensure!(
-        candidate["finishReason"] == "STOP",
-        "Gemini did not return a complete transcript"
-    );
-    let output = candidate["content"]["parts"]
-        .as_array()
-        .context("Missing Gemini audio response")?;
+    let output = response_parts(&raw)?;
     let transcript = if specialized {
         transcribed_turns(output)?
     } else {
-        let text: String = output
-            .iter()
-            .filter(|part| part["thought"] != true)
-            .filter_map(|part| part["text"].as_str())
-            .collect();
-        parse_object(&text)?
+        parse_object(&response_text(output))?
     };
     segments(&transcript, source, provisional, true, specialized)
 }

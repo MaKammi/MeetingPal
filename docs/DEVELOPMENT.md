@@ -34,6 +34,8 @@ Provider-Antworten sind Daten. Keine Tools, Funktionsaufrufe, Shell-Kommandos od
 
 Ein neuer Adapter muss Aufgaben-/Eingabefähigkeiten melden, Offline- und Budgetprüfung verwenden, Timeouts behandeln und Ergebnisse in die internen Schemas abbilden. Modellfähigkeiten unterscheiden sich innerhalb eines Anbieters; unbekannte Modellkombinationen dürfen nicht als bereits getestet dargestellt werden.
 
+Bei Gemini teilen sich internes Nachdenken und die eigentliche Antwort das Ausgabelimit. Für die Transkription und strukturierte Auswertung verwendet MeetingPal deshalb bei Gemini 3/4 `thinkingLevel: LOW`, bei Gemini 2.5 ein begrenztes `thinkingBudget`; spezialisierte Transkriptionsmodelle behalten ihre eigene Konfiguration. Nur vollständig abgeschlossene Antworten werden übernommen. `MAX_TOKENS` führt bei der endgültigen Transkription und Auswertung zur Aufteilung des betroffenen Abschnitts. Gespeicherte Teilungen und Ergebnisse werden beim Fortsetzen wiederverwendet; jeder weitere Cloud-Aufruf zählt zum Anfragelimit. Andere Abbruchgründe werden angezeigt und lösen keine Aufteilung aus. Siehe [Gemini-Antwort- und Thinking-Konfiguration](https://aistudio.google.com/api-reference/generate-content).
+
 ## Betriebssysteme
 
 Linux-Pakete siehe `.github/workflows/ci.yml`. Auf Wayland ist eine aktive Portal-/PipeWire-Sitzung notwendig; Headless-CI ersetzt keinen Aufnahmeversuch. Auf macOS sind Mikrofon- und Bildschirmfreigabe nötig. Nicht signierte Testbuilds sind nicht für reguläre öffentliche Verteilung vorgesehen.

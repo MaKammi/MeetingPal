@@ -153,6 +153,7 @@ where
 {
     let selection = &meeting.config.analysis;
     let local = selection.provider == Provider::Local;
+    let can_recover_limit = local || selection.provider == Provider::Gemini;
     let mut pending = sections(
         meeting,
         live,
@@ -199,7 +200,7 @@ where
             {
                 part
             }
-            Ok(None) if local && can_subdivide(&section) => {
+            Ok(None) if can_recover_limit && can_subdivide(&section) => {
                 subdivide(section, &mut pending);
                 continue;
             }
@@ -210,7 +211,12 @@ where
                     atomic_json(&cache_file, &part)?;
                     part
                 }
-                Err(error) if error.is::<LocalLimit>() && can_subdivide(&section) => {
+                Err(error)
+                    if can_recover_limit
+                        && (error.is::<LocalLimit>()
+                            || error.is::<crate::gemini::OutputLimit>())
+                        && can_subdivide(&section) =>
+                {
                     atomic_json(&cache_file, &serde_json::Value::Null)?;
                     subdivide(section, &mut pending);
                     continue;
@@ -287,47 +293,54 @@ mod tests {
 
     #[tokio::test]
     async fn capacity_failures_split_and_resume_at_the_first_unfinished_child() {
-        let meeting = fixture(4);
-        let cache = tempfile::tempdir().unwrap();
-        let notes = |id: &str| json!({"summary":[{"text":"Notes","sources":[id]}],"topics":[],"tasks":[],"questions":[],"decisions":[]});
-        let mut calls = vec![];
-        let first = analyze_sections(&meeting, false, cache.path(), |_, sources| {
-            calls.push(sources.len());
-            std::future::ready(if sources.len() == 4 {
-                Err(LocalLimit::Timeout.into())
-            } else if sources.contains("final-0") {
-                Ok(notes("final-0"))
-            } else {
-                Err(anyhow::anyhow!("interrupted"))
+        for provider in [Provider::Local, Provider::Gemini] {
+            let mut meeting = fixture(4);
+            meeting.config.analysis.provider = provider;
+            let cache = tempfile::tempdir().unwrap();
+            let notes = |id: &str| json!({"summary":[{"text":"Notes","sources":[id]}],"topics":[],"tasks":[],"questions":[],"decisions":[]});
+            let mut calls = vec![];
+            let first = analyze_sections(&meeting, false, cache.path(), |_, sources| {
+                calls.push(sources.len());
+                std::future::ready(if sources.len() == 4 {
+                    Err(if meeting.config.analysis.provider == Provider::Local {
+                        LocalLimit::Timeout.into()
+                    } else {
+                        crate::gemini::OutputLimit.into()
+                    })
+                } else if sources.contains("final-0") {
+                    Ok(notes("final-0"))
+                } else {
+                    Err(anyhow::anyhow!("interrupted"))
+                })
             })
-        })
-        .await;
-        assert_eq!(first.unwrap_err().to_string(), "interrupted");
-        assert_eq!(calls, [4, 2, 2]);
-        let mut resumed = 0;
-        let result = analyze_sections(&meeting, false, cache.path(), |prompt, sources| {
-            resumed += 1;
-            assert_eq!(sources, HashSet::from(["final-2".into(), "final-3".into()]));
-            assert!(prompt.contains("[final-2") && !prompt.contains("[final-0"));
-            std::future::ready(Ok(notes("final-3")))
-        })
-        .await
-        .unwrap();
-        assert_eq!(resumed, 1);
-        assert_eq!(
-            result
-                .summary
-                .iter()
-                .map(|item| item.sources[0].as_str())
-                .collect::<Vec<_>>(),
-            ["final-0", "final-3"]
-        );
-        let cached = analyze_sections(&meeting, false, cache.path(), |_, _| async {
-            panic!("cached section was submitted twice")
-        })
-        .await
-        .unwrap();
-        assert_eq!(cached.summary.len(), 2);
+            .await;
+            assert_eq!(first.unwrap_err().to_string(), "interrupted");
+            assert_eq!(calls, [4, 2, 2]);
+            let mut resumed = 0;
+            let result = analyze_sections(&meeting, false, cache.path(), |prompt, sources| {
+                resumed += 1;
+                assert_eq!(sources, HashSet::from(["final-2".into(), "final-3".into()]));
+                assert!(prompt.contains("[final-2") && !prompt.contains("[final-0"));
+                std::future::ready(Ok(notes("final-3")))
+            })
+            .await
+            .unwrap();
+            assert_eq!(resumed, 1);
+            assert_eq!(
+                result
+                    .summary
+                    .iter()
+                    .map(|item| item.sources[0].as_str())
+                    .collect::<Vec<_>>(),
+                ["final-0", "final-3"]
+            );
+            let cached = analyze_sections(&meeting, false, cache.path(), |_, _| async {
+                panic!("cached section was submitted twice")
+            })
+            .await
+            .unwrap();
+            assert_eq!(cached.summary.len(), 2);
+        }
     }
 
     #[tokio::test]

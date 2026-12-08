@@ -147,6 +147,9 @@ const german: Record<string, string> = {
   "Final transcription requires local Whisper, OpenAI or Gemini.":
     "Wähle lokales Whisper, OpenAI oder Google Gemini für das endgültige Transkript.",
   "Gemini did not return a complete transcript": "Gemini hat kein vollständiges Transkript geliefert.",
+  "Gemini reached its output limit before finishing its response.":
+    "Gemini hat die maximale Antwortlänge erreicht. Gespeicherte Teilergebnisse bleiben erhalten. Du kannst die Verarbeitung fortsetzen.",
+  "Missing Gemini response content": "Der Inhalt der Gemini-Antwort fehlt.",
   "Missing Gemini audio response": "Die Transkriptionsantwort von Gemini fehlt.",
   "Missing Gemini word timestamps": "In der Antwort von Gemini fehlen die Wortzeitmarken.",
   "Invalid Gemini word timestamp": "Gemini hat eine ungültige Wortzeitmarke geliefert.",
@@ -309,6 +312,14 @@ export function diagnostic(message: string, t: Translate): string {
   let translated = Object.hasOwn(german, text) ? german[text] : undefined;
   if (!translated) {
     const patterns: [RegExp, string][] = [
+      [
+        /^Gemini did not return a complete response \(finish reason: (.+)\)\.$/,
+        "Gemini hat die Antwort abgebrochen (Grund: $1). Die Aufnahme und bereits verarbeitete Abschnitte bleiben gespeichert.",
+      ],
+      [
+        /^(Microphone|Desktop audio): TerminalError \{ error: (?:Context \{ source: )?DeviceLost\b.*$/,
+        "$1: Die Verbindung zum Audiogerät wurde unterbrochen. Ab diesem Zeitpunkt kann Ton fehlen. Prüfe, ob das Aufnahmegerät noch verbunden ist.",
+      ],
       [/^Local model returned HTTP (\d+)\.$/, "Das lokale Modell meldet HTTP $1."],
       [
         /^Provider returned HTTP (\d+)\. Check the key, model availability and quota\.$/,

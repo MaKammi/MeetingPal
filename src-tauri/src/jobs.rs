@@ -50,6 +50,168 @@ pub fn enqueue_final(state: &AppState, id: &str) -> Result<()> {
     })?;
     Ok(())
 }
+
+#[cfg(test)]
+mod refinement_tests {
+    use super::*;
+    use crate::{gemini::OutputLimit, storage::Store};
+
+    fn fixture(root: &std::path::Path, count: u64) -> (Store, Meeting) {
+        let store = Store::open(root.to_owned()).unwrap();
+        let mut meeting = Meeting::new(MeetingConfig::default());
+        meeting.config.transcription = ModelSelection {
+            provider: Provider::Gemini,
+            model: "gemini-4-neon".into(),
+        };
+        meeting.media = (0..count)
+            .map(|i| MediaSegment {
+                id: format!("audio-{i:06}"),
+                start_ms: i * 5000,
+                end_ms: (i + 1) * 5000,
+                microphone: None,
+                desktop: None,
+                mixed: "sample.wav".into(),
+            })
+            .collect();
+        store.save(&meeting).unwrap();
+        crate::capture::write_wav(
+            &store.folder(&meeting.id).unwrap().join("sample.wav"),
+            &vec![0.1; 16_000 * 5],
+            16_000,
+        )
+        .unwrap();
+        (store, meeting)
+    }
+
+    fn speech(section: &MediaSegment) -> Vec<TranscriptSegment> {
+        vec![TranscriptSegment {
+            id: format!("{}-0", section.id),
+            start_ms: section.start_ms,
+            end_ms: section.end_ms,
+            text: "Speech".into(),
+            speaker: None,
+            provisional: false,
+            edited: false,
+        }]
+    }
+
+    #[tokio::test]
+    async fn output_limits_split_and_resume_without_repeating_completed_audio_or_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, meeting) = fixture(dir.path(), 25);
+        let mut calls = Vec::new();
+        let error = refine_sections(
+            &store,
+            &meeting,
+            || {},
+            |_, section| {
+                calls.push((section.start_ms, section.end_ms));
+                std::future::ready(match (section.start_ms, section.end_ms) {
+                    (60_000, 120_000 | 90_000) => Err(OutputLimit.into()),
+                    (75_000, 90_000) => Err(anyhow::anyhow!("connection interrupted")),
+                    _ => Ok(speech(&section)),
+                })
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.to_string(), "connection interrupted");
+        assert_eq!(
+            calls,
+            [
+                (0, 60_000),
+                (60_000, 120_000),
+                (60_000, 90_000),
+                (60_000, 75_000),
+                (75_000, 90_000)
+            ]
+        );
+        store
+            .update(&meeting.id, |m| {
+                assert_eq!(m.transcript.len(), 2);
+                m.transcript[1].edited = true;
+                m.transcript[1].text = "User correction".into();
+                Ok(())
+            })
+            .unwrap();
+        calls.clear();
+        refine_sections(
+            &store,
+            &meeting,
+            || {},
+            |_, section| {
+                calls.push((section.start_ms, section.end_ms));
+                std::future::ready(Ok(speech(&section)))
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            calls,
+            [(75_000, 90_000), (90_000, 120_000), (120_000, 125_000)]
+        );
+        let saved = store.load(&meeting.id).unwrap();
+        assert_eq!(saved.transcript[1].text, "User correction");
+        assert_eq!(
+            saved
+                .transcript
+                .iter()
+                .map(|t| (t.start_ms, t.end_ms))
+                .collect::<Vec<_>>(),
+            [
+                (0, 60_000),
+                (60_000, 75_000),
+                (75_000, 90_000),
+                (90_000, 120_000),
+                (120_000, 125_000)
+            ]
+        );
+        refine_sections(
+            &store,
+            &saved,
+            || {},
+            |_, _| async { panic!("completed sections must come from the cache") },
+        )
+        .await
+        .unwrap();
+        assert_eq!(store.load(&meeting.id).unwrap().transcript.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn blocked_responses_do_not_split_and_the_smallest_audio_limit_stops() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, meeting) = fixture(dir.path(), 12);
+        let mut calls = 0;
+        let error = refine_sections(
+            &store,
+            &meeting,
+            || {},
+            |_, _| {
+                calls += 1;
+                std::future::ready(Err(anyhow::anyhow!("Gemini blocked this response")))
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.to_string(), "Gemini blocked this response");
+        assert_eq!(calls, 1);
+        calls = 0;
+        let error = refine_sections(
+            &store,
+            &meeting,
+            || {},
+            |_, _| {
+                calls += 1;
+                std::future::ready(Err(OutputLimit.into()))
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(error.is::<OutputLimit>());
+        assert_eq!(calls, 5); // 60s -> 30s -> 15s -> 10s -> the original 5s segment
+        assert!(store.load(&meeting.id).unwrap().transcript.is_empty());
+    }
+}
 pub fn start(state: Arc<AppState>, app: tauri::AppHandle) {
     for _ in 0..2 {
         let state = Arc::clone(&state);
@@ -296,8 +458,40 @@ pub async fn refine_transcript(
     meeting: &Meeting,
     progress: impl Fn(),
 ) -> Result<()> {
+    refine_sections(
+        &state.store,
+        meeting,
+        progress,
+        |meeting, section| async move { state.ai.transcribe(state, &meeting, &section).await },
+    )
+    .await
+}
+
+fn split_audio_section<'a>(
+    section_id: &str,
+    group: &'a [MediaSegment],
+    pending: &mut std::collections::VecDeque<(String, &'a [MediaSegment])>,
+) {
+    let (left, right) = group.split_at(group.len().div_ceil(2));
+    let base = section_id.split('_').next().unwrap_or(section_id);
+    for part in [right, left] {
+        let start = part[0].start_ms;
+        let end = part[part.len() - 1].end_ms;
+        pending.push_front((format!("{base}_{start}_{end}"), part));
+    }
+}
+
+async fn refine_sections<Fut>(
+    store: &crate::storage::Store,
+    meeting: &Meeting,
+    progress: impl Fn(),
+    mut request: impl FnMut(Meeting, MediaSegment) -> Fut,
+) -> Result<()>
+where
+    Fut: std::future::Future<Output = Result<Vec<TranscriptSegment>>> + Send,
+{
     use crate::storage::{atomic_json, read_json};
-    let folder = state.store.folder(&meeting.id)?;
+    let folder = store.folder(&meeting.id)?;
     let mut final_config = meeting.clone();
     final_config.status = "processing".into();
     if let Some(selection) = &meeting.config.final_transcription {
@@ -336,18 +530,25 @@ pub async fn refine_transcript(
     while let Some((section_id, group)) = sections.pop_front() {
         let start_ms = group.first().unwrap().start_ms;
         let end_ms = group.last().unwrap().end_ms;
-        let current = state.store.load(&meeting.id)?;
+        let identity = serde_json::json!({"selection":final_config.config.transcription,"language":meeting.config.language,"segments":group});
+        let cached_path = folder.join(format!("refinement-{section_id}.json"));
+        let cached: Option<serde_json::Value> = read_json(&cached_path).ok();
+        let cached = cached.filter(|c| c["identity"] == identity);
+        // A split checkpoint avoids repeating the oversized request after a restart.
+        // Visit its children before handling edits, so a corrected child keeps its IDs.
+        if group.len() > 1 && cached.as_ref().is_some_and(|c| c["split"] == true) {
+            split_audio_section(&section_id, group, &mut sections);
+            continue;
+        }
+        let current = store.load(&meeting.id)?;
         if let Some(parts) = unedited_sections(&section_id, group, &current.transcript) {
             for part in parts.into_iter().rev() {
                 sections.push_front(part);
             }
             continue;
         }
-        let identity = serde_json::json!({"selection":final_config.config.transcription,"language":meeting.config.language,"segments":group});
-        let cached_path = folder.join(format!("refinement-{section_id}.json"));
-        let cached: Option<serde_json::Value> = read_json(&cached_path).ok();
         let transcript: Vec<TranscriptSegment> =
-            if let Some(cache) = cached.filter(|c| c["identity"] == identity) {
+            if let Some(cache) = cached.filter(|c| c["transcript"].is_array()) {
                 serde_json::from_value(cache["transcript"].clone())?
             } else {
                 let file = format!("final-audio-{section_id}.wav");
@@ -361,7 +562,18 @@ pub async fn refine_transcript(
                     mixed: file,
                 };
                 final_config.transcript = current.transcript.clone();
-                let transcript = state.ai.transcribe(state, &final_config, &section).await?;
+                let transcript = match request(final_config.clone(), section).await {
+                    Ok(transcript) => transcript,
+                    Err(error) if error.is::<crate::gemini::OutputLimit>() && group.len() > 1 => {
+                        atomic_json(
+                            &cached_path,
+                            &serde_json::json!({"identity":identity,"split":true}),
+                        )?;
+                        split_audio_section(&section_id, group, &mut sections);
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
                 atomic_json(
                     &cached_path,
                     &serde_json::json!({"identity":identity,"transcript":transcript}),
@@ -369,7 +581,7 @@ pub async fn refine_transcript(
                 transcript
             };
         let mut applied = false;
-        state.store.update(&meeting.id, |m| {
+        store.update(&meeting.id, |m| {
             // A correction made during inference also protects its underlying source audio.
             if !m
                 .transcript

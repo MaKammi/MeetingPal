@@ -8,6 +8,8 @@
 
 `cargo test --manifest-path src-tauri/Cargo.toml --locked`: Offline-/Budgetgrenzen, Quellenprüfung, Ausschnittschutz, Originalaudio-Unverändertheit, dauerhafte/idempotente Aufträge, Wiederherstellung, Pfadgrenzen, PDF und mehrstündige Untertitelzeiten.
 
+Die Gemini-Regressionsprüfungen decken Antwortlimits, gesperrte und fehlende Antworten, getrennte Text-/Thinking-Teile sowie die modellabhängigen Thinking-Parameter ab. Simulierte Abbrüche während der Audio- und Textauswertung prüfen die wiederholte Aufteilung, fortsetzbare Teilergebnisse, den Schutz manueller Transkriptkorrekturen und die Begrenzung auf die kleinsten vorhandenen Audioabschnitte. Sie benötigen keine Cloud-Schlüssel. Frontend-Tests prüfen die verständliche Anzeige gespeicherter Gerätefehler und des Gemini-Abbruchgrunds.
+
 CI baut die Rust-Anwendung zusätzlich für Windows x64, macOS ARM64/x64 und Linux x64. Erfolgreiches Kompilieren beweist keine Mikrofon-, Portal-, Bluetooth- oder Echtzeiteigenschaften.
 
 ## Hardware-Abnahme – vor Produktfreigabe offen
