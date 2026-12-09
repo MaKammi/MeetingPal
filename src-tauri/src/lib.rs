@@ -234,6 +234,7 @@ pub fn entry() -> anyhow::Result<()> {
             commands::analyze_again,
             commands::start_analysis,
             commands::select_analysis,
+            commands::set_report_task_done,
             commands::resume_analysis,
             commands::cancel_analysis,
             commands::list_templates,

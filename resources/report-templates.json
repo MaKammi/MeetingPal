@@ -1,7 +1,7 @@
 [
   {
     "id": "brief",
-    "version": 2,
+    "version": 3,
     "builtin": true,
     "name": "Kurzprotokoll",
     "nameEn": "Brief minutes",
@@ -27,7 +27,7 @@
   },
   {
     "id": "minutes",
-    "version": 2,
+    "version": 3,
     "builtin": true,
     "name": "Ergebnisprotokoll",
     "nameEn": "Outcome minutes",
@@ -65,7 +65,7 @@
   },
   {
     "id": "chronological",
-    "version": 2,
+    "version": 3,
     "builtin": true,
     "name": "Verlaufsprotokoll",
     "nameEn": "Discussion minutes",
@@ -97,7 +97,7 @@
   },
   {
     "id": "actions",
-    "version": 1,
+    "version": 2,
     "builtin": true,
     "name": "Aufgabenliste",
     "nameEn": "Action items",
@@ -123,7 +123,7 @@
   },
   {
     "id": "decisions",
-    "version": 1,
+    "version": 2,
     "builtin": true,
     "name": "Entscheidungsprotokoll",
     "nameEn": "Decision log",

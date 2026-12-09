@@ -26,6 +26,14 @@ Die Standardbuilds verwenden CPU-Verarbeitung auf Windows/Linux und Metal-Unters
 
 `npm run catalog:update` aktualisiert den Katalog ausdrücklich anhand der Hugging-Face-LFS-Metadaten. Änderungen an Revision, Dateigröße, Lizenz und SHA-256 vor Commit prüfen. Das installierte Programm lädt keine Modelle selbstständig.
 
+## Protokollansichten
+
+`ReportView.tsx` stellt die fünf eingebauten Protokolltypen jeweils als Ergebnisübersicht, Leseblatt, Entscheidungsakte, Aufgabenliste oder Gesprächskapitel dar. Ergebnisprotokolle sind der Standard für neue Auswertungen und ältere Ergebnisse ohne Vorlagentyp. Eigene Vorlagen behalten ihre Abschnitte und werden nach Abschnittstyp dargestellt.
+
+Neue Auswertungen erhalten kurze Eintragstitel. Entscheidungen können zusätzlich einen Status sowie getrennte, jeweils belegte Begründungen, Bedingungen und Alternativen enthalten. Diese Daten werden bei der Zusammenführung bewahrt, auf gültige Quellen geprüft und mit exportiert. Ältere Auswertungen ohne diese optionalen Felder bleiben vollständig lesbar; die Oberfläche deutet bestehende Fließtexte nicht nachträglich als strukturierte Beschlüsse um.
+
+Aufgabenhäkchen werden im Meeting unter `completedReportTasks` getrennt vom KI-Ergebnis gespeichert. Ihre Referenz besteht aus Auswertung, Erstellungszeit, Abschnitt und Eintragsindex. Der IPC-Befehl `set_report_task_done` validiert die Referenz und speichert atomar. Ein Wechsel der Auswertung übernimmt keine Häkchen aus anderen Durchläufen.
+
 ## Anbieter
 
 Die Modell-ID wird vom Nutzer ausgewählt oder aus dem authentifizierten Modellkatalog des Anbieters übernommen. Es gibt keinen unsichtbaren Anbieterwechsel. Geheimnisse werden nur im Rust-Prozess verarbeitet; die Oberfläche erhält ausschließlich den Status „vorhanden“ und speichert keine Schlüssel in Einstellungen.
@@ -44,7 +52,7 @@ Echte Provider-Tests sind opt-in und benötigen eigene Schlüssel. Schlüssel, M
 
 ## Veröffentlichung
 
-Vor Änderungen an Auswertungen `cargo run --manifest-path src-tauri/Cargo.toml --example check_analysis -- <installiertes-Modellverzeichnis>` ausführen. Der Test verwendet synthetische Gesprächsinhalte, echte lokale Inferenz, zwei Vorlagen, Quellenprüfung, Versionswahl und alle Exportformate. Ein optionales zweites Argument mit einer Gemini-Modell-ID aktiviert ausdrücklich einen Cloud-Test mit denselben Testinhalten. Ein zusätzliches drittes Argument kann eine **Kopie** einer `meeting.json` übergeben: Dieser Modus sendet deren Transkript ausdrücklich an Gemini und prüft einen langen Durchlauf. Quelle und Aufnahme werden nicht verändert. Seine privaten, fortsetzbaren Testdaten liegen im ignorierten Verzeichnis `runtime-data/report-validation-<version>`; ein viertes Argument wählt eine separate Testbibliothek. Dieselbe Ausführung setzt einen fehlgeschlagenen Test fort. Testdaten und API-Schlüssel niemals einchecken.
+Vor Änderungen an Auswertungen `cargo run --manifest-path src-tauri/Cargo.toml --example check_analysis -- <installiertes-Modellverzeichnis>` ausführen. Der Test verwendet synthetische Gesprächsinhalte, echte lokale Inferenz, alle fünf eingebauten Protokolltypen und eine eigene Vorlage, Eintragstitel, Quellenprüfung, Versionswahl und alle Exportformate. Ein optionales zweites Argument mit einer Gemini-Modell-ID aktiviert ausdrücklich einen Cloud-Test für die eigene Vorlage mit denselben Testinhalten. Ein zusätzliches drittes Argument kann eine **Kopie** einer `meeting.json` übergeben: Dieser Modus sendet deren Transkript ausdrücklich an Gemini und prüft einen langen Durchlauf. Quelle und Aufnahme werden nicht verändert. Seine privaten, fortsetzbaren Testdaten liegen im ignorierten Verzeichnis `runtime-data/report-validation-<version>`; ein viertes Argument wählt eine separate Testbibliothek. Dieselbe Ausführung setzt einen fehlgeschlagenen Test fort. Testdaten und API-Schlüssel niemals einchecken.
 
 1. Version in npm, beiden Lockfiles, `src-tauri/Cargo.toml` und `src-tauri/tauri.conf.json` anheben. Änderungen für Nutzer unter `docs/releases/<Version>.md` beschreiben.
 2. Den geprüften Commit auf `main` mit einem stabilen Tag wie `v0.1.1` markieren und den Tag pushen. Ein manueller Start der Paketpipeline erzeugt ausschließlich Testpakete.

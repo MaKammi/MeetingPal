@@ -41,8 +41,17 @@ export interface Settings {
 export interface EvidenceItem {
   text: string;
   sources: string[];
+  title?: string | null;
+  rationale?: CitedText | null;
+  alternatives?: CitedText[];
+  conditions?: CitedText | null;
+  decisionStatus?: "accepted" | "conditional" | "proposed" | "pending" | null;
   owner?: string | null;
   dueDate?: string | null;
+}
+export interface CitedText {
+  text: string;
+  sources: string[];
 }
 export interface AnalysisResult {
   sections?: ReportSection[];
@@ -82,6 +91,7 @@ export interface MeetingSummary {
   offline: boolean;
 }
 export interface Meeting {
+  completedReportTasks?: string[];
   transcriptComplete?: boolean;
   runs?: AnalysisRun[];
   selectedRunId?: string | null;

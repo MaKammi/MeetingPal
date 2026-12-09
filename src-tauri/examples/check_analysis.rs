@@ -190,7 +190,17 @@ async fn check(state: &AppState, cloud: Option<&str>) -> Result<serde_json::Valu
     custom.instructions="Record agreed security outcomes, explicit tasks and unresolved questions. Use concise English.".into();
     let custom = templates::save(&state.store, custom)?;
     let mut receipts = Vec::new();
-    for (index, template_id) in ["minutes", custom.id.as_str()].into_iter().enumerate() {
+    for (index, template_id) in [
+        "minutes",
+        custom.id.as_str(),
+        "brief",
+        "chronological",
+        "actions",
+        "decisions",
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let current = state.store.load(&m.id)?;
         let mut options = RunOptions::from_meeting(&current);
         options.template_id = template_id.into();
@@ -223,6 +233,17 @@ async fn check(state: &AppState, cloud: Option<&str>) -> Result<serde_json::Valu
         let result = run.result.as_ref().unwrap();
         result.validate_sources(&current.source_ids())?;
         ensure!(
+            result
+                .sections
+                .iter()
+                .flat_map(|s| &s.items)
+                .all(|item| item
+                    .title
+                    .as_ref()
+                    .is_some_and(|title| !title.trim().is_empty())),
+            "Missing report item headings"
+        );
+        ensure!(
             result.sections.iter().any(|s| !s.items.is_empty()),
             "No report content"
         );
@@ -242,7 +263,7 @@ async fn check(state: &AppState, cloud: Option<&str>) -> Result<serde_json::Valu
         receipts.push(json!({"automatic":run.automatic,"template":run.template.name,"model":run.options.analysis.model,"sections":result.sections.len(),"items":result.sections.iter().map(|s|s.items.len()).sum::<usize>(),"requests":run.cloud_requests,"tokens":run.tokens}));
     }
     let current = state.store.load(&m.id)?;
-    ensure!(current.runs.len() == 2, "Missing history");
+    ensure!(current.runs.len() == 6, "Missing history");
     let first = analyses::select(&state.store, &m.id, &current.runs[0].id)?;
     ensure!(
         first.selected_run_id.as_deref() == Some(&current.runs[0].id),

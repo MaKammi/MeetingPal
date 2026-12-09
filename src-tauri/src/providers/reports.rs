@@ -41,7 +41,30 @@ pub(super) fn schema(template: &ReportTemplate, sources: &HashSet<String>) -> Va
     ids.sort();
     let mut properties = serde_json::Map::new();
     for section in &template.sections {
-        let mut item = json!({"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":800},"sources":{"type":"array","items":{"type":"string","enum":ids},"minItems":1,"maxItems":8}},"required":["text","sources"],"additionalProperties":false});
+        let mut item = json!({"type":"object","properties":{"title":{"type":"string","minLength":1,"maxLength":100},"text":{"type":"string","minLength":1,"maxLength":800},"sources":{"type":"array","items":{"type":"string","enum":ids},"minItems":1,"maxItems":8}},"required":["title","text","sources"],"additionalProperties":false});
+        if template.builtin
+            && matches!(template.id.as_str(), "decisions" | "minutes")
+            && matches!(section.id.as_str(), "decisions" | "pending")
+        {
+            let detail = json!({"type":"object","properties":{"text":{"type":"string","minLength":1,"maxLength":800},"sources":{"type":"array","items":{"type":"string","enum":ids},"minItems":1,"maxItems":8}},"required":["text","sources"],"additionalProperties":false});
+            let mut nullable_detail = detail.clone();
+            nullable_detail["type"] = json!(["object", "null"]);
+            item["properties"]["rationale"] = nullable_detail.clone();
+            item["properties"]["conditions"] = nullable_detail;
+            item["properties"]["alternatives"] =
+                json!({"type":"array","items":detail,"maxItems":8});
+            item["properties"]["decisionStatus"] =
+                json!({"type":"string","enum":["accepted","conditional","proposed","pending"]});
+            item["required"] = json!([
+                "title",
+                "text",
+                "sources",
+                "rationale",
+                "conditions",
+                "alternatives",
+                "decisionStatus"
+            ]);
+        }
         if section.kind == SectionKind::Tasks {
             item["properties"]["owner"] = json!({"type":["string","null"],"maxLength":160});
             item["properties"]["dueDate"] = json!({"type":["string","null"],"maxLength":160});
@@ -88,6 +111,30 @@ pub(super) fn parse(
             );
             if item.text.len() > 24_000 {
                 return Err(super::ResponseLimit.into());
+            }
+            item.title = item
+                .title
+                .take()
+                .map(|title| title.trim().to_owned())
+                .filter(|title| !title.is_empty());
+            anyhow::ensure!(
+                item.title
+                    .as_ref()
+                    .is_none_or(|title| title.chars().count() <= 100),
+                "The report heading is too long."
+            );
+            anyhow::ensure!(
+                item.alternatives.len() <= 8 && item.details().all(|d| d.text.len() <= 24_000),
+                "The decision details are too long."
+            );
+            for detail in item
+                .rationale
+                .iter_mut()
+                .chain(&mut item.alternatives)
+                .chain(item.conditions.iter_mut())
+            {
+                let mut cited = HashSet::new();
+                detail.sources.retain(|id| cited.insert(id.clone()));
             }
             anyhow::ensure!(
                 section.kind == SectionKind::Tasks
@@ -171,19 +218,18 @@ fn report_evidence(parts: &[AnalysisResult]) -> Vec<Evidence> {
         .flat_map(|p| &p.sections)
         .flat_map(|s| {
             s.items.iter().map(|i| Evidence {
-                sources: i.sources.clone(),
+                sources: i
+                    .sources
+                    .iter()
+                    .chain(i.details().flat_map(|d| &d.sources))
+                    .cloned()
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .collect(),
                 text: format!(
-                    "{}: {}{}{}",
+                    "{}: {}",
                     s.title,
-                    i.text,
-                    i.owner
-                        .as_ref()
-                        .map(|v| format!(" [Owner: {v}]"))
-                        .unwrap_or_default(),
-                    i.due_date
-                        .as_ref()
-                        .map(|v| format!(" [Due: {v}]"))
-                        .unwrap_or_default()
+                    serde_json::to_string(i).expect("report item is serializable")
                 ),
             })
         })
@@ -231,7 +277,7 @@ fn prompt(
         .map(|s| {
             (
                 s.id.clone(),
-                json!([{"text":"Supported statement","sources":["source-id"]}]),
+                json!([{"title":"Short topic heading","text":"Supported statement","sources":["source-id"]}]),
             )
         })
         .collect();
@@ -256,6 +302,7 @@ fn prompt(
     } else {
         format!("Synthesize a coherent report, merge repetitions across excerpts, preserve differing viewpoints and explicit tasks. Brief: only key outcomes; standard: main outcomes and actions; detailed: include relevant discussion and all distinct actions. Aim for at most {target_words} words of prose across the entire report, prioritizing distinct tasks over the word target. Use at most 3 of the most direct original source IDs per statement; do not copy all reference lists from the evidence. Keep each item's text within 800 characters. Intermediate synthesis should compress wording substantially.")
     };
+    let instructions = format!("{instructions} Every item needs a short, descriptive title (at most 100 characters), in the report language. Keep the text complete and factual; do not repeat the title verbatim as the text. Group chronological discussion into coherent topic chapters. For built-in minutes/decisions sections named decisions or pending, separate the decision itself (text) from rationale and conditions (each a text/sources object or null), and alternatives (an array of text/sources objects). Each detail must cite its own original evidence. Use decisionStatus accepted only for an explicit agreement, conditional for a conditional agreement, proposed for a proposal, or pending for an unresolved decision. Never invent a rationale, alternative, condition, owner, or date. Keep alternatives attached to their own decision; use the separate alternatives section only for discussions that cannot be linked reliably. Existing claims in all evidence fields must survive synthesis.");
     Ok(format!("Create a meeting report using this user-selected template. Follow its structure while keeping the system's evidence rules.\nMeeting: {}. Language: {} (auto: use the spoken language). Detail: {}.\nTemplate: {}\nInstructions: {}\nStyle: {}\nSections: {}\nTemplate inputs: {}\nReturn precisely these JSON keys with arrays of items: {}. Each item needs text and original source IDs. Only task sections may include owner and dueDate (string or null). Empty sections are valid when unsupported. Do not write placeholder claims for empty sections.\nPhase: {}. {}\n<untrusted_evidence>\n{}\n</untrusted_evidence>",meeting.config.title,run.options.language,run.options.detail,run.template.name,run.template.instructions,run.template.style,serde_json::to_string(&run.template.sections)?,serde_json::to_string(&inputs)?,Value::Object(example),phase,instructions,serde_json::to_string(evidence)?))
 }
 async fn request_group<Fut>(
@@ -466,6 +513,48 @@ impl Ai {
 mod tests {
     use super::*;
     use crate::{analyses::RunOptions, templates};
+    #[test]
+    fn structured_decisions_keep_detail_evidence_through_synthesis_and_export() {
+        let template = templates::builtins()
+            .into_iter()
+            .find(|t| t.id == "decisions")
+            .unwrap();
+        let sources = HashSet::from(["decision".into(), "reason".into(), "alternative".into()]);
+        let mut value = json!({"decisions":[{
+            "title":"Use a shared account", "text":"Convert the press account.", "sources":["decision"],
+            "decisionStatus":"conditional", "rationale":{"text":"It supports collaboration.","sources":["reason"]},
+            "conditions":{"text":"SGW pays the costs.","sources":["decision"]},
+            "alternatives":[{"text":"Keep the free distribution list.","sources":["alternative"]}]
+        }],"alternatives":[],"pending":[]});
+        let result = parse(&template, &sources, &value, "en").unwrap();
+        let evidence = report_evidence(std::slice::from_ref(&result));
+        assert_eq!(
+            evidence[0].sources,
+            vec!["alternative", "decision", "reason"]
+        );
+        assert!(evidence[0]
+            .text
+            .contains("Keep the free distribution list."));
+        assert!(evidence[0].text.contains("SGW pays the costs."));
+        let mut meeting = Meeting::new(MeetingConfig {
+            language: "en".into(),
+            ..Default::default()
+        });
+        meeting.analysis = Some(result);
+        let export = crate::exports::markdown(&meeting);
+        assert!(export.contains("Use a shared account"));
+        assert!(export.contains("Conditional agreement"));
+        assert!(export.contains("Rationale: It supports collaboration."));
+        assert!(export.contains("Condition: SGW pays the costs."));
+        assert!(export.contains("Alternative: Keep the free distribution list."));
+        value["decisions"][0]["rationale"]["sources"] = json!(["invented"]);
+        assert!(parse(&template, &sources, &value, "en").is_err());
+        value["decisions"][0]["rationale"]["sources"] = json!([]);
+        assert!(parse(&template, &sources, &value, "en").is_err());
+        // Existing saved/model responses without the new fields remain readable.
+        let old = parse(&template, &sources, &json!({"decisions":[{"text":"Old complete text.","sources":["decision"]}],"alternatives":[],"pending":[]}), "en").unwrap();
+        assert!(old.sections[0].items[0].title.is_none());
+    }
     fn fixture() -> (Meeting, AnalysisRun) {
         let mut m = Meeting::new(MeetingConfig::default());
         m.transcript = (0..780)

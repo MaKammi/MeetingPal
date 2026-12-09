@@ -298,7 +298,7 @@ for (const locale of ["de", "en"]) {
     const de = locale === "de";
     await page.getByRole("button", { name: /Security review/ }).click();
     await expect(
-      page.getByRole("cell", { name: "Alex", exact: true }),
+      page.locator(".report-task-meta").getByText("Alex", { exact: true }),
     ).toBeVisible();
     await expect(
       page.getByText("A completed result.", { exact: false }),

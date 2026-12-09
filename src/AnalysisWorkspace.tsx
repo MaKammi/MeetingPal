@@ -5,12 +5,10 @@ import { api, desktop } from "./api";
 import { Modal } from "./Modal";
 import { ModelPicker } from "./ModelPicker";
 import { diagnostic } from "./diagnostics";
-import { duration } from "./types";
 import type {
   AnalysisRun,
   Meeting,
   ModelSpec,
-  ReportSection,
   ReportTemplate,
   RunOptions,
   SectionKind,
@@ -50,7 +48,7 @@ export function AnalysisDialog({
 }) {
   const previous = m.runs?.at(-1)?.options;
   const [options, setOptions] = useState<RunOptions>(() => ({
-    templateId: previous?.templateId || "minutes",
+    templateId: "minutes",
     language: previous?.language || m.config.language,
     detail: previous?.detail || "standard",
     analysis: previous?.analysis || m.config.analysis,
@@ -636,94 +634,6 @@ export function RunHistory({
         </details>
       )}
     </section>
-  );
-}
-
-export function ReportView({
-  sections,
-  run,
-  meeting,
-  t,
-  onSource,
-}: {
-  sections: ReportSection[];
-  run?: AnalysisRun;
-  meeting: Meeting;
-  t: Translate;
-  onSource: (id: string) => void;
-}) {
-  const refs = (ids: string[]) =>
-    ids.map((id) => {
-      const s = (run?.transcript || meeting.transcript).find(
-        (s) => s.id === id,
-      );
-      const v = (run?.visuals || meeting.visuals).find((v) => v.id === id);
-      return (
-        <button
-          key={id}
-          className="source-link"
-          onClick={() => onSource(id)}
-          title={s?.text || v?.text}
-        >
-          {duration(s?.startMs ?? v?.atMs ?? 0)}
-        </button>
-      );
-    });
-  return (
-    <div className="report-sections">
-      {sections.map((section) => (
-        <section className="panel" key={section.id}>
-          <h2>{section.title}</h2>
-          {!section.items.length ? (
-            <p className="muted">
-              {t(
-                "Dazu wurden keine Angaben festgehalten.",
-                "No information was recorded for this section.",
-              )}
-            </p>
-          ) : section.kind === "tasks" ? (
-            <div className="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>{t("Aufgabe", "Task")}</th>
-                    <th>{t("Verantwortlich", "Owner")}</th>
-                    <th>{t("Termin", "Due")}</th>
-                    <th>{t("Quellen", "Sources")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {section.items.map((item, i) => (
-                    <tr key={i}>
-                      <td>{item.text}</td>
-                      <td>{item.owner || "—"}</td>
-                      <td>{item.dueDate || "—"}</td>
-                      <td>{refs(item.sources)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : section.kind === "paragraphs" ? (
-            section.items.map((item, i) => (
-              <p key={i}>
-                {item.text}{" "}
-                <span className="source-links">{refs(item.sources)}</span>
-              </p>
-            ))
-          ) : (
-            <ul className="result-list">
-              {section.items.map((item, i) => (
-                <li key={i}>
-                  {item.text}{" "}
-                  <span className="source-links">{refs(item.sources)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ))}
-    </div>
   );
 }
 

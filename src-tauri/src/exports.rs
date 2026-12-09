@@ -158,6 +158,22 @@ fn report_content(meeting: &Meeting, markup: bool, include_sources: bool) -> Str
                     ));
                     continue;
                 }
+                if let Some(title) = &item.title {
+                    out.push_str(&format!("{}{title}\n\n", if markup { "### " } else { "" }));
+                }
+                if let Some(status) = &item.decision_status {
+                    let label = match (status, de) {
+                        (DecisionStatus::Accepted, true) => "Beschlossen",
+                        (DecisionStatus::Accepted, false) => "Agreed",
+                        (DecisionStatus::Conditional, true) => "Bedingte Zustimmung",
+                        (DecisionStatus::Conditional, false) => "Conditional agreement",
+                        (DecisionStatus::Proposed, true) => "Vorschlag",
+                        (DecisionStatus::Proposed, false) => "Proposed",
+                        (DecisionStatus::Pending, true) => "Ausstehend",
+                        (DecisionStatus::Pending, false) => "Pending",
+                    };
+                    out.push_str(&format!("Status: {label}\n\n"));
+                }
                 out.push_str(&format!(
                     "{}{}{}{} ({})\n\n",
                     if kind == crate::templates::SectionKind::Paragraphs {
@@ -176,6 +192,36 @@ fn report_content(meeting: &Meeting, markup: bool, include_sources: bool) -> Str
                         .unwrap_or_default(),
                     references
                 ));
+                for (label, detail) in item
+                    .rationale
+                    .iter()
+                    .map(|d| (if de { "Begründung" } else { "Rationale" }, d))
+                    .chain(
+                        item.conditions
+                            .iter()
+                            .map(|d| (if de { "Bedingung" } else { "Condition" }, d)),
+                    )
+                    .chain(
+                        item.alternatives
+                            .iter()
+                            .map(|d| (if de { "Alternative" } else { "Alternative" }, d)),
+                    )
+                {
+                    let refs = detail
+                        .sources
+                        .iter()
+                        .map(|id| {
+                            let label = source_label(meeting, id);
+                            if links {
+                                format!("[{label}](#{})", anchor(id))
+                            } else {
+                                label
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    out.push_str(&format!("{label}: {} ({refs})\n\n", detail.text));
+                }
             }
             out.push('\n');
         }
@@ -499,6 +545,7 @@ mod tests {
                         sources: vec!["s1".into()],
                         owner: Some("Alex".into()),
                         due_date: None,
+                        ..Default::default()
                     }],
                 },
             ],

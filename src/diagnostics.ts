@@ -2,6 +2,14 @@ import type { Translate } from "./types";
 
 // Stored diagnostics retain their original text so old meetings follow the current interface language.
 const german: Record<string, string> = {
+  "The selected report changed. Reopen it and try again.": "Die angezeigte Auswertung hat sich geändert. Öffne sie erneut und versuche es noch einmal.",
+  "The report changed. Reopen it and try again.": "Die Auswertung hat sich geändert. Öffne sie erneut und versuche es noch einmal.",
+  "This report is no longer available.": "Diese Auswertung ist nicht mehr verfügbar.",
+  "This is not a task section.": "Dieser Abschnitt enthält keine Aufgaben.",
+  "This task is no longer available.": "Diese Aufgabe ist nicht mehr verfügbar.",
+  "The report heading is too long.": "Eine Überschrift der Auswertung ist zu lang. Versuche die Auswertung erneut.",
+  "The decision details are too long.": "Die Entscheidungsdetails sind zu lang. Versuche die Auswertung erneut.",
+  "AI result contains an empty decision detail; please retry.": "Die KI hat leere Entscheidungsdetails geliefert. Versuche die Auswertung erneut.",
   "The model returned no summary for the available content. Retry or select another model.":
     "Das Modell hat den vorhandenen Inhalt nicht zusammengefasst. Versuche es erneut oder wähle ein anderes Modell.",
   "The model returned an empty report item.": "Das Modell hat einen leeren Protokolleintrag geliefert. Versuche es erneut oder wähle ein anderes Modell.",

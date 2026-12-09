@@ -28,6 +28,7 @@ fn main() -> anyhow::Result<()> {
             sources: vec!["audio-0".into()],
             owner: Some("Kim".into()),
             due_date: None,
+            ..Default::default()
         }],
         topics: vec![EvidenceItem {
             text: "Nächste Schritte aus der Präsentation".into(),

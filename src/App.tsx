@@ -44,7 +44,9 @@ import { Modal } from "./Modal";
 import { diagnostic } from "./diagnostics";
 import capabilities from "../resources/model-capabilities.json";
 import { ModelPicker } from "./ModelPicker";
-import { AnalysisDialog, RunHistory, ReportView, TemplatesPage } from "./AnalysisWorkspace";
+import { AnalysisDialog, RunHistory, TemplatesPage } from "./AnalysisWorkspace";
+import { ReportView } from "./ReportView";
+import { UpdateToast } from "./UpdateToast";
 import { useUpdates, updateError } from "./useUpdates";
 import { cloudKeyChanged } from "./useCloudModels";
 import { version as appVersion } from "../package.json";
@@ -369,19 +371,6 @@ function App() {
             </button>
           </div>
         </header>
-        {updates.version && page !== "settings" && (
-          <div className="preview-banner update-banner">
-            <Download size={16} />
-            <span role="status">{updates.status === "installing"
-              ? t("Update wird installiert …", "Installing update…") + (updates.percent === null ? "" : ` ${updates.percent}%`)
-              : t(`MeetingPal ${updates.version} ist verfügbar.`, `MeetingPal ${updates.version} is available.`)}</span>
-            <button className="secondary" disabled={!!boot.activeMeeting || updates.status === "checking" || updates.status === "installing"} onClick={() => void updates.install()}>
-              {t(`Version ${updates.version} installieren und neu starten`, `Install ${updates.version} and restart`)}
-            </button>
-            {boot.activeMeeting && <span>{t("Updates sind nach der Aufnahme verfügbar.", "Updates are available after recording.")}</span>}
-            {updates.error && <span role="alert">{updateError(updates.error, t)}</span>}
-          </div>
-        )}
         {!desktop && (
           <div className="preview-banner">
             <Monitor size={15} />
@@ -650,6 +639,8 @@ function App() {
           onStart={begin}
         />
       )}
+      <div className="notification-stack">
+      {page !== "settings" && <UpdateToast updates={updates} recording={!!boot.activeMeeting} t={t} />}
       {notice && (
         <div className="toast" role="alert">
           <AlertCircle size={20} />
@@ -663,6 +654,7 @@ function App() {
           </button>
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -1766,6 +1758,7 @@ function MeetingPage({
   const [tags, setTags] = useState(m.tags.join(", "));
   const [mediaUrl, setMediaUrl] = useState("");
   const [video, setVideo] = useState(false);
+  const [playerExpanded, setPlayerExpanded] = useState(!result);
   const [deleteChoice, setDeleteChoice] = useState<boolean | null>(null);
   const [budget, setBudget] = useState(m.config.maxRequests);
   const [limit, setLimit] = useState(100);
@@ -1816,6 +1809,7 @@ function MeetingPage({
       }
     });
   const sourceClick = (id: string) => {
+    setPlayerExpanded(true);
     const segment = resultTranscript.find((s) => s.id === id);
     const visual = resultVisuals.find((v) => v.id === id);
     if (segment || visual) seek(segment?.startMs ?? visual!.atMs);
@@ -2026,7 +2020,8 @@ function MeetingPage({
         </div>
       ) : null}
       {mediaUrl && (
-        <div className="player-panel">
+        <details className="player-panel player-disclosure" open={playerExpanded} onToggle={event => setPlayerExpanded(event.currentTarget.open)}>
+          <summary><Play size={16}/>{t("Aufnahme", "Recording")} · {duration(m.durationMs)}</summary>
           {video ? (
             <video
               ref={(el) => {
@@ -2062,7 +2057,7 @@ function MeetingPage({
               }}
             />
           )}
-        </div>
+        </details>
       )}
       <div className="tabs">
         {[
@@ -2102,48 +2097,7 @@ function MeetingPage({
               </span>
               <button className="text-button" disabled={busy || active || m.status === "processing"} onClick={() => setAnalysisDialog(true)}><RefreshCw size={14}/>{t("Neu auswerten", "Analyze again")}</button>
             </div>
-            {result.sections?.length ? <ReportView sections={result.sections} run={selectedRun} meeting={m} t={t} onSource={sourceClick}/> : <div className="results-grid">
-              {[
-                [
-                  t("Zusammenfassung", "Summary"),
-                  result.summary,
-                  <Sparkles size={19} />,
-                ],
-                [
-                  t("Entscheidungen", "Decisions"),
-                  result.decisions,
-                  <CheckCircle2 size={19} />,
-                ],
-                [
-                  t("Aufgaben & nächste Schritte", "Tasks & next steps"),
-                  result.tasks,
-                  <Check size={19} />,
-                ],
-                [
-                  t("Offene Fragen", "Open questions"),
-                  result.questions,
-                  <FileText size={19} />,
-                ],
-                [
-                  t("Themen", "Topics"),
-                  result.topics,
-                  <Library size={19} />,
-                ],
-              ].map(([title, items, icon], i) => (
-                <section
-                  className={`panel result-panel ${i === 0 ? "wide" : ""}`}
-                  key={i}
-                >
-                  <h2>
-                    {icon as React.ReactNode}
-                    {title as string}
-                  </h2>
-                  <ul className="result-list">
-                    {evidenceList(items as EvidenceItem[])}
-                  </ul>
-                </section>
-              ))}
-            </div>}
+            <ReportView key={`${m.id}:${selectedRun?.id || "legacy"}:${result.generatedAt}`} result={result} run={selectedRun} meeting={m} t={t} onSource={sourceClick} onMeetingChange={update}/>
           </>
         ) : (
           <div className="empty-state">

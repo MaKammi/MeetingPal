@@ -11,7 +11,7 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Default)]
 struct Session {
-    last_attempt: Option<Instant>,
+    last_successful_check: Option<Instant>,
     available: Option<Update>,
 }
 
@@ -54,12 +54,11 @@ pub async fn check_for_update(
         .map_err(|_| "UPDATE_BUSY")?;
     if automatic
         && session
-            .last_attempt
+            .last_successful_check
             .is_some_and(|last| last.elapsed() < DAY)
     {
         return Ok(session.available.as_ref().map(|u| u.version.clone()));
     }
-    session.last_attempt = Some(Instant::now());
     let updater = app.updater().map_err(|e| e.to_string())?;
     let mut available = tokio::time::timeout(Duration::from_secs(25), updater.check())
         .await
@@ -78,6 +77,7 @@ pub async fn check_for_update(
     }
     let version = available.as_ref().map(|u| u.version.clone());
     session.available = available;
+    session.last_successful_check = Some(Instant::now());
     Ok(version)
 }
 

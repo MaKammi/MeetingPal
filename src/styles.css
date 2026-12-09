@@ -751,9 +751,19 @@ small,
   align-items: center;
   gap: 9px;
 }
-.update-banner {
-  flex-wrap: wrap;
-}
+.notification-stack { position: fixed; right: 24px; bottom: 24px; width: min(440px, calc(100vw - 32px)); z-index: 100; display: grid; gap: 12px; }
+.notification-stack .toast { position: static; transform: none; width: 100%; min-width: 0; }
+.update-toast { display: flex; align-items: flex-start; gap: 14px; padding: 21px; border: 1px solid #dcd5ef; border-radius: 14px; background: #fff; color: #242332; box-shadow: 0 8px 32px #302c4424; }
+.update-toast-icon { display: grid; place-items: center; flex-shrink: 0; width: 38px; height: 38px; border-radius: 10px; background: #f0ebff; color: #6049c9; }
+.update-toast-content { min-width: 0; flex: 1; }
+.update-toast h2 { font-size: 17px; margin: 0 0 6px; }
+.update-toast p { font-size: 14px; color: #4b4662; margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.update-toast .update-toast-hint { font-size: 12px; margin-top: 6px; }
+.update-toast .update-toast-error { margin-top: 10px; color: #9c2c42; }
+.update-toast-actions { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 15px; }
+.update-toast-actions button { min-height: 38px; }
+.update-toast progress { width: 100%; accent-color: #6049c9; margin-top: 12px; }
+@media (max-width: 600px) { .notification-stack { right: 16px; bottom: 16px; } }
 .loading {
   display: flex;
   flex-direction: column;

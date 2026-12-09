@@ -734,6 +734,30 @@ pub fn select_analysis(
     Ok(m)
 }
 #[tauri::command]
+pub fn set_report_task_done(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    id: String,
+    run_id: Option<String>,
+    generated_at: String,
+    section_id: String,
+    item_index: usize,
+    done: bool,
+) -> Response<Meeting> {
+    let m = crate::analyses::set_task_done(
+        &state.store,
+        &id,
+        run_id.as_deref(),
+        &generated_at,
+        &section_id,
+        item_index,
+        done,
+    )
+    .map_err(message)?;
+    changed(&app, &id);
+    Ok(m)
+}
+#[tauri::command]
 pub fn resume_analysis(
     state: State<'_, Arc<AppState>>,
     app: tauri::AppHandle,

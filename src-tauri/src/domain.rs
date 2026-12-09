@@ -261,12 +261,43 @@ pub struct TranscriptSegment {
 #[serde(rename_all = "camelCase")]
 pub struct EvidenceItem {
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rationale: Option<CitedText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<CitedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conditions: Option<CitedText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_status: Option<DecisionStatus>,
     #[serde(default)]
     pub sources: Vec<String>,
     #[serde(default)]
     pub owner: Option<String>,
     #[serde(default)]
     pub due_date: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CitedText {
+    pub text: String,
+    pub sources: Vec<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionStatus {
+    Accepted,
+    Conditional,
+    Proposed,
+    Pending,
+}
+impl EvidenceItem {
+    pub fn details(&self) -> impl Iterator<Item = &CitedText> {
+        self.rationale
+            .iter()
+            .chain(&self.alternatives)
+            .chain(self.conditions.iter())
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -299,6 +330,20 @@ impl AnalysisResult {
             .chain(&self.questions)
             .chain(self.sections.iter().flat_map(|s| &s.items))
         {
+            for detail in item.details() {
+                anyhow::ensure!(
+                    !detail.text.trim().is_empty(),
+                    "AI result contains an empty decision detail; please retry."
+                );
+                anyhow::ensure!(
+                    !detail.sources.is_empty(),
+                    "AI result contains a claim without evidence; please retry."
+                );
+                anyhow::ensure!(
+                    detail.sources.iter().all(|s| allowed.contains(s)),
+                    "AI result contains an unknown evidence reference; please retry."
+                );
+            }
             anyhow::ensure!(
                 !item.sources.is_empty(),
                 "AI result contains a claim without evidence; please retry."
@@ -344,6 +389,8 @@ pub struct Answer {
 #[serde(rename_all = "camelCase")]
 pub struct Meeting {
     #[serde(default)]
+    pub completed_report_tasks: HashSet<String>,
+    #[serde(default)]
     pub transcript_complete: bool,
     #[serde(default)]
     pub runs: Vec<crate::analyses::AnalysisRun>,
@@ -378,6 +425,7 @@ impl Meeting {
         let now = chrono::Utc::now().to_rfc3339();
         Self {
             runs: Vec::new(),
+            completed_report_tasks: HashSet::new(),
             transcript_complete: false,
             selected_run_id: None,
             processing_run_id: None,

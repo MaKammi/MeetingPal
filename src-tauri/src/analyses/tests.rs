@@ -31,6 +31,68 @@ fn fixture(store: &Store) -> Meeting {
     m
 }
 #[test]
+fn task_completion_survives_reload_migration_and_report_switches() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().into()).unwrap();
+    let mut m = fixture(&store);
+    m.analysis.as_mut().unwrap().tasks.push(EvidenceItem {
+        text: "Run the backup test".into(),
+        sources: vec!["source-1".into()],
+        ..Default::default()
+    });
+    store.save(&m).unwrap();
+    let generated = m.analysis.as_ref().unwrap().generated_at.clone();
+    let key = task_key(None, &generated, "tasks", 0);
+    set_task_done(&store, &m.id, None, &generated, "tasks", 0, true).unwrap();
+    assert!(store
+        .load(&m.id)
+        .unwrap()
+        .completed_report_tasks
+        .contains(&key));
+    assert!(set_task_done(&store, &m.id, None, "stale", "tasks", 0, true).is_err());
+    assert!(set_task_done(&store, &m.id, None, &generated, "summary", 0, true).is_err());
+    assert!(set_task_done(&store, &m.id, None, &generated, "tasks", 5, true).is_err());
+    store
+        .update(&m.id, |meeting| {
+            migrate(meeting);
+            let mut newer = meeting.runs[0].clone();
+            newer.id = "another-run".into();
+            meeting.runs.push(newer);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(key, task_key(Some("legacy"), &generated, "tasks", 0));
+    assert!(!store
+        .load(&m.id)
+        .unwrap()
+        .completed_report_tasks
+        .contains(&task_key(Some("another-run"), &generated, "tasks", 0)));
+    select(&store, &m.id, "another-run").unwrap();
+    set_task_done(
+        &store,
+        &m.id,
+        Some("another-run"),
+        &generated,
+        "tasks",
+        0,
+        true,
+    )
+    .unwrap();
+    set_task_done(&store, &m.id, Some("legacy"), &generated, "tasks", 0, false).unwrap();
+    let saved = store.load(&m.id).unwrap();
+    assert!(!saved.completed_report_tasks.contains(&key));
+    assert!(saved.completed_report_tasks.contains(&task_key(
+        Some("another-run"),
+        &generated,
+        "tasks",
+        0
+    )));
+    assert_eq!(
+        saved.runs[0].result.as_ref().unwrap().tasks[0].text,
+        "Run the backup test"
+    );
+}
+#[test]
 fn model_switch_preserves_history_and_budget_resume_is_run_specific() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().into()).unwrap();

@@ -425,6 +425,72 @@ pub fn fail(store: &Store, id: &str, run_id: &str, error: &str, retry: bool) -> 
     })?;
     Ok(())
 }
+pub fn task_key(
+    run_id: Option<&str>,
+    generated_at: &str,
+    section_id: &str,
+    item_index: usize,
+) -> String {
+    serde_json::to_string(&(
+        run_id.unwrap_or("legacy"),
+        generated_at,
+        section_id,
+        item_index,
+    ))
+    .expect("task reference is serializable")
+}
+
+pub fn set_task_done(
+    store: &Store,
+    id: &str,
+    run_id: Option<&str>,
+    generated_at: &str,
+    section_id: &str,
+    item_index: usize,
+    done: bool,
+) -> Result<Meeting> {
+    store.update(id, |m| {
+        let result = if let Some(run_id) = run_id {
+            m.runs
+                .iter()
+                .find(|r| r.id == run_id && r.state == "complete")
+                .and_then(|r| r.result.as_ref())
+        } else {
+            anyhow::ensure!(
+                m.selected_run_id.as_deref().is_none_or(|id| id == "legacy"),
+                "The selected report changed. Reopen it and try again."
+            );
+            m.analysis.as_ref()
+        }
+        .context("This report is no longer available.")?;
+        anyhow::ensure!(
+            result.generated_at == generated_at,
+            "The report changed. Reopen it and try again."
+        );
+        let items = if result.sections.is_empty() && section_id == "tasks" {
+            &result.tasks
+        } else {
+            &result
+                .sections
+                .iter()
+                .find(|s| s.id == section_id && s.kind == templates::SectionKind::Tasks)
+                .context("This is not a task section.")?
+                .items
+        };
+        anyhow::ensure!(
+            item_index < items.len(),
+            "This task is no longer available."
+        );
+        let key = task_key(run_id, generated_at, section_id, item_index);
+        if done {
+            m.completed_report_tasks.insert(key);
+        } else {
+            m.completed_report_tasks.remove(&key);
+        }
+        Ok(())
+    })
+}
+
 pub fn select(store: &Store, id: &str, run_id: &str) -> Result<Meeting> {
     store.update(id, |m| {
         let r = m
