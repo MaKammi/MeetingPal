@@ -14,11 +14,19 @@ CI baut die Rust-Anwendung zusätzlich für Windows x64, macOS ARM64/x64 und Lin
 
 Die Protokollprüfungen in `tests/report-layouts.spec.ts` decken alle fünf Ansichten auf Deutsch und Englisch ab, einschließlich schmaler Fenster, Quellenwiedergabe, alter Texte ohne Zusatzfelder, Auswahl der Standardvorlage und gespeicherter Aufgabenhäkchen. Die Rust-Tests prüfen die dauerhafte Speicherung pro Auswertung sowie Belegprüfung, Zusammenführung und Export strukturierter Entscheidungsdetails. `tests/updates.spec.ts` prüft den globalen Update-Toast, „Später“, neue Versionsmeldungen, Downloadfortschritt und automatische Wiederholungen nach fehlgeschlagenen Prüfungen. Die vorhandene Einstellung für automatische Updateprüfungen und der Aufnahmeschutz bleiben wirksam.
 
-## Lokale Prüfungen für 0.2.2 vom 9. Dezember 2026
+## Nachweise für 0.2.2 vom 9. Dezember 2026
 
 Vor der Veröffentlichung bestanden der Produktionsbuild, 14 Frontend-Tests, 26 Browser-Interaktionstests und 55 native Unit-Tests. Nach den letzten Korrekturen an Aufgabenhäkchen bestanden die sechs gezielten Browserprüfungen für Protokollansichten und Update-Toast erneut. Alle fünf Ansichten und der Toast wurden anhand gerenderter Screenshots geprüft.
 
 Der lokale Integrationstest mit Qwen bestand mit allen fünf eingebauten Protokolltypen und einer eigenen Vorlage. Er prüfte sechs gespeicherte Auswertungen, kurze Eintragstitel, gültige Quellen, alle fünf Exportformate und den Erhalt manueller Transkriptkorrekturen. Es wurden keine Cloud-Anfragen ausgeführt. Die Versionsnummer des Testlaufs war vor der Release-Anhebung noch 0.2.1.
+
+Die [GitHub-Codeprüfung](https://github.com/MaKammi/MeetingPal/actions/runs/48256035646) für den Release-Commit `e2fb282` bestand einschließlich aller 26 Browser-Interaktionstests. Im [Paketlauf](https://github.com/MaKammi/MeetingPal/actions/runs/48256036306) bestanden die nativen Tests und die Medienpipeline mit den gebündelten Codecs auf Windows x64, macOS Intel, macOS Apple Silicon und Linux x64. Alle vier Plattformpakete wurden erfolgreich gebaut; die Updatepakete wurden mit gebundener Versionsnummer signiert.
+
+Das [öffentliche Release 0.2.2](https://github.com/MaKammi/MeetingPal/releases/tag/v0.2.2) enthält 15 Dateien. Alle 14 Einträge in `SHA256SUMS` stimmen mit den veröffentlichten Dateiprüfsummen überein; die heruntergeladenen Metadaten, Signaturdateien und alle sechs Updateziele wurden geprüft. Der echte Windows-Updater lud anonym 104.652.453 Byte herunter und bestätigte Signatur und Version 0.2.2. Die aktuelle Version meldete keinen Updatebedarf. Der Test führte keinen Installer aus.
+
+Die [Abnahme der installierten Pakete](https://github.com/MaKammi/MeetingPal/actions/runs/48262583783) bestand in allen sechs Konfigurationen: Windows mit normalen und direkten Netzwerkeinstellungen, macOS Intel und Apple Silicon sowie Ubuntu DEB und AppImage. Alle sechs Berichte bestätigen Version 0.2.2 und null Cloud-Anfragen. Geprüft wurden Programmstart, Import, Wiedergabeaufbereitung, echte lokale Transkription und Protokollauswertung, PDF-Export sowie das Netzwerkverhalten im Offline-Betrieb.
+
+Auch die [Orca-Abnahme](https://github.com/MaKammi/MeetingPal/actions/runs/48262583839) bestand: Bibliothek, Suche und Aufnahmedialog wurden im installierten Linux-Paket auf Deutsch und Englisch geprüft.
 
 ## Hardware-Abnahme – vor Produktfreigabe offen
 
